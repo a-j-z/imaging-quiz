@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rad Onc Imaging Quiz</title>
+  <style>
+    body { margin: 0; background: #111; color: #ddd; font-family: system-ui, sans-serif; }
+    header { padding: 10px 16px; font-size: 14px; }
+    #viewport { width: 100vw; height: calc(100vh - 80px); background: #000; }
+    #status { padding: 6px 16px; font-size: 13px; color: #8cf; }
+  </style>
+</head>
+<body>
+  <header>Left-drag: window/level · Right-drag: zoom · Middle-drag: pan · Wheel: scroll</header>
+  <div id="viewport"></div>
+  <div id="status">Starting…</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
