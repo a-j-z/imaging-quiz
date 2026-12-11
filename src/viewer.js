@@ -44,7 +44,7 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
   container.style.setProperty('--row', '50%');
   const $ = (s) => container.querySelector(s);
   const vpEl = (id) => $(`#vp-${id}`);
-  let engine, imageIds = [], volumeId = '', caseId = '';
+  let engine, imageIds = [], volumeId = '', caseId = '', segIds = [], layerValues = [];
 
   /* ---------- reference lines ---------- */
   const lines = {};
@@ -249,48 +249,76 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
     return { manifest, imageIds };
   }
 
-  /** Load a DICOM SEG onto the loaded CT. Segments start hidden, each with a stable color. */
-  async function loadSegmentation(segUrl, segments = []) {
+  /**
+   * Load a DICOM SEG onto the loaded CT. Segments start hidden, each with a stable color.
+   * Overlapping segments arrive as several labelmap "layers"; each layer becomes its own segmentation.
+   * Returns { layerCount, sliceCounts } where sliceCounts[segmentNumber] = slices containing that segment.
+   */
+  async function loadSegmentation(segUrl, segments = [], { countSlices = false } = {}) {
     onMessage('Loading segmentation…');
     const buf = await (await fetch(segUrl)).arrayBuffer();
 
-    // The SEG adapter reads each referenced CT slice from Cornerstone's image cache.
-    // Make sure every slice is still there (the volume load can evict some).
+    // The adapter reads each CT slice from the image cache; make sure all are still there
     const missing = imageIds.filter((id) => !cache.getImage(id));
-    console.info(`SEG: ${missing.length} of ${imageIds.length} slices were not in the image cache`);
     for (const id of missing) await imageLoader.loadAndCacheImage(id);
+
     const out = await adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer(
       imageIds, buf, { metadataProvider: metaData }
     );
-    if (out.labelmapBufferArray.length > 1) onMessage('Overlapping segments found: showing the first layer only.');
+    const raw = out.labelMapImages;
+    if (!raw) throw new Error(`Unexpected SEG result (keys: ${Object.keys(out).join(', ')})`);
+    const layerImgs = Array.isArray(raw[0]) ? raw : [raw];
 
-    const makeDerived =
-      volumeLoader.createAndCacheDerivedLabelmapVolume ??
-      volumeLoader.createAndCacheDerivedSegmentationVolume;
-    const segVol = await makeDerived(volumeId, { volumeId: SEG_ID });
-    const labels = new Uint8Array(out.labelmapBufferArray[0]);
-    if (segVol.voxelManager?.setCompleteScalarDataArray) segVol.voxelManager.setCompleteScalarDataArray(labels);
-    else (segVol.getScalarData?.() ?? segVol.scalarData).set(labels);
+    segIds = layerImgs.map((_, k) => `${SEG_ID}-${k}`);
+    segmentation.addSegmentations(layerImgs.map((imgs, k) => ({
+      segmentationId: segIds[k],
+      representation: { type: LABELMAP, data: { imageIds: imgs.map((img) => img.imageId) } },
+    })));
+    // Nothing is attached to the viewports yet: segments appear only when shown (see setSegmentVisible)
 
-    segmentation.addSegmentations([
-      { segmentationId: SEG_ID, representation: { type: LABELMAP, data: { volumeId: SEG_ID } } },
-    ]);
-    await Promise.all(viewIds.map((id) =>
-      segmentation.addSegmentationRepresentations(id, [{ segmentationId: SEG_ID, type: LABELMAP }])
-    ));
-    segments.forEach(({ number }) => {
-      viewIds.forEach((id) => segmentation.config.color.setSegmentIndexColor(
-        id, SEG_ID, number, [...segmentColor(caseId, number), 255]
-      ));
-      setSegmentVisible(number, false);
-    });
-    engine.renderViewports(viewIds);
+    const sliceCounts = {};
+    if (countSlices) {
+      layerImgs.forEach((imgs, k) => {
+        const inLayer = new Set();
+        for (const img of imgs) {
+          const px = img.voxelManager?.getScalarData?.() ?? img.getPixelData?.();
+          if (!px) continue;
+          const seen = new Set();
+          for (let i = 0; i < px.length; i++) if (px[i]) seen.add(px[i]);
+          seen.forEach((v) => { sliceCounts[v] = (sliceCounts[v] || 0) + 1; inLayer.add(v); });
+        }
+        layerValues[k] = inLayer;
+        console.info(`SEG layer ${k} (${segIds[k]}) contains segment values:`, [...inLayer]);
+      });
+    }
+    return { layerCount: layerImgs.length, sliceCounts };
   }
 
+  // Show = attach the segment's layer to all three viewports (with its color).
+  // Hide = detach it, so no fill or outline can remain. Calls run one after another.
+  let chain = Promise.resolve();
   function setSegmentVisible(number, visible) {
-    viewIds.forEach((id) => segmentation.config.visibility.setSegmentIndexVisibility(
-      id, { segmentationId: SEG_ID, type: LABELMAP }, number, visible
-    ));
+    chain = chain.then(async () => {
+      const remove =
+        segmentation.removeSegmentationRepresentations ??
+        segmentation.removeSegmentationRepresentationsFromViewport;
+      if (!visible && !remove) throw new Error('No function to remove segmentation representations in this version');
+      for (let k = 0; k < segIds.length; k++) {
+        if (layerValues[k] && !layerValues[k].has(number)) continue;
+        const spec = { segmentationId: segIds[k], type: LABELMAP };
+        if (visible) {
+          await Promise.all(viewIds.map((id) => segmentation.addSegmentationRepresentations(id, [spec])));
+          viewIds.forEach((id) => {
+            segmentation.config.color.setSegmentIndexColor(id, spec.segmentationId, number, [...segmentColor(caseId, number), 255]);
+            segmentation.config.visibility.setSegmentIndexVisibility(id, spec, number, true);
+          });
+        } else {
+          viewIds.forEach((id) => remove(id, spec));
+        }
+      }
+      engine.renderViewports(viewIds);
+    }).catch((err) => { console.error(err); onMessage(`Error: ${err.message}`); });
+    return chain;
   }
 
   return { loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };

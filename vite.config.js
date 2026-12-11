@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [viteCommonjs()],
   optimizeDeps: {
     exclude: ['@cornerstonejs/dicom-image-loader'],
-    include: ['dicom-parser'],
+    // Optimize these together so adapters and tools share ONE copy of core
+    include: ['dicom-parser', '@cornerstonejs/core', '@cornerstonejs/tools', '@cornerstonejs/adapters'],
   },
   resolve: { dedupe: ['@cornerstonejs/core', '@cornerstonejs/tools'] }, // never bundle two copies
   worker: { format: 'es' },

@@ -117,3 +117,4 @@ button { font: inherit; cursor: pointer; }
 .swatch { width: 14px; height: 14px; border: 1px solid var(--white); }
 .seg-name { flex: 1; color: var(--mist); font-size: 15px; }
 .seg-num { color: var(--steel); font-size: 13px; }
+.seg-row.empty { opacity: .45; }

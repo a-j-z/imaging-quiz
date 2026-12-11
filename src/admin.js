@@ -19,18 +19,21 @@ async function run() {
   $('#wl').addEventListener('change', (e) => viewer.setWindowLevel(...WL[e.target.value]));
 
   if (!manifest.seg) { setMsg('This case has no segmentation file.'); return; }
-  await viewer.loadSegmentation(`${DATA_BASE}/${CASE_ID}/${manifest.seg}`, segments);
+  const { layerCount, sliceCounts } = await viewer.loadSegmentation(
+    `${DATA_BASE}/${CASE_ID}/${manifest.seg}`, segments, { countSlices: true }
+  );
 
   const list = $('#seg-list');
   segments.forEach((s) => {
     const [r, g, b] = segmentColor(CASE_ID, s.number);
     const row = document.createElement('label');
     row.className = 'seg-row';
-    row.innerHTML = `<input type="checkbox"><span class="swatch" style="background:rgb(${r},${g},${b})"></span><span class="seg-name"></span><span class="seg-num">#${s.number}</span>`;
+    row.innerHTML = `<input type="checkbox"><span class="swatch" style="background:rgb(${r},${g},${b})"></span><span class="seg-name"></span><span class="seg-num">#${s.number}: ${sliceCounts[s.number] ? sliceCounts[s.number] + ' slices' : 'empty'}</span>`;
+    if (!sliceCounts[s.number]) row.classList.add('empty');
     row.querySelector('.seg-name').textContent = s.label;
     row.querySelector('input').addEventListener('change', (e) => viewer.setSegmentVisible(s.number, e.target.checked));
     list.appendChild(row);
   });
-  setMsg(`Loaded ${manifest.files.length} slices and ${segments.length} segments.`);
+  setMsg(`Loaded ${manifest.files.length} slices and ${segments.length} segments (${layerCount} overlap layers).`);
 }
 run().catch((err) => { console.error(err); setMsg(`Error: ${err.message} (see browser console)`); });
