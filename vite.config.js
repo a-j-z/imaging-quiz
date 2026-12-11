@@ -9,6 +9,7 @@ export default defineConfig({
     exclude: ['@cornerstonejs/dicom-image-loader'],
     include: ['dicom-parser'],
   },
+  resolve: { dedupe: ['@cornerstonejs/core', '@cornerstonejs/tools'] }, // never bundle two copies
   worker: { format: 'es' },
   build: {
     rollupOptions: {

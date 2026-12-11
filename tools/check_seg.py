@@ -25,3 +25,14 @@ print("SEG size:", seg.Rows, "x", seg.Columns, "| frames:", seg.NumberOfFrames)
 segz = [float(f.PlanePositionSequence[0].ImagePositionPatient[2]) for f in seg.PerFrameFunctionalGroupsSequence]
 off = [min(abs(z - c) for c in zs) for z in segz]
 print(f"SEG frame z: {min(segz)} to {max(segz)} | worst distance to nearest CT slice: {max(off):.3f} mm")
+
+# Do the SEG's per-frame references point at real CT slices?
+ct_sops = {str(d.SOPInstanceUID) for d in cts}
+refs = []
+for f in seg.PerFrameFunctionalGroupsSequence:
+    try:
+        refs.append(str(f.DerivationImageSequence[0].SourceImageSequence[0].ReferencedSOPInstanceUID))
+    except Exception:
+        refs.append(None)
+print(f"\nSEG frames with a referenced SOP UID: {sum(r is not None for r in refs)} of {len(refs)}")
+print(f"...of which match a CT slice: {sum(r in ct_sops for r in refs if r)}")
