@@ -1,6 +1,6 @@
 import {
   init as coreInit, RenderingEngine, Enums, imageLoader, volumeLoader,
-  setVolumesForViewports, metaData,
+  setVolumesForViewports, metaData, cache,
 } from '@cornerstonejs/core';
 import { init as dicomImageLoaderInit } from '@cornerstonejs/dicom-image-loader';
 import {
@@ -253,6 +253,12 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
   async function loadSegmentation(segUrl, segments = []) {
     onMessage('Loading segmentation…');
     const buf = await (await fetch(segUrl)).arrayBuffer();
+
+    // The SEG adapter reads each referenced CT slice from Cornerstone's image cache.
+    // Make sure every slice is still there (the volume load can evict some).
+    const missing = imageIds.filter((id) => !cache.getImage(id));
+    console.info(`SEG: ${missing.length} of ${imageIds.length} slices were not in the image cache`);
+    for (const id of missing) await imageLoader.loadAndCacheImage(id);
     const out = await adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer(
       imageIds, buf, { metadataProvider: metaData }
     );
