@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Question Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500&family=Newsreader:opsz,wght@6..72,700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-row">
+      <h1 class="title">Question Admin</h1>
+      <span></span>
+      <span class="tag">Prototype: no login yet</span>
+    </div>
+  </header>
+  <div class="admin">
+    <main id="viewer"></main>
+    <aside class="side">
+      <h2 id="case-title">Case</h2>
+      <p class="meta" id="case-meta"></p>
+      <p class="meta">Window
+        <select id="wl"><option value="soft">Soft tissue</option><option value="bone">Bone</option><option value="lung">Lung</option><option value="brain">Brain</option></select>
+      </p>
+      <div id="seg-list"></div>
+    </aside>
+  </div>
+  <footer class="foot"><span id="footer-msg">Starting…</span></footer>
+  <script type="module" src="/src/admin.js"></script>
+</body>
+</html>
