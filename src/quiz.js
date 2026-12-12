@@ -1,5 +1,9 @@
 import './style.css';
 import { createViewer } from './viewer.js';
+import { initNav } from './session.js';
+
+// The quiz is for signed-in users: send everyone else to the login page
+initNav().then((user) => { if (!user) location.replace('login.html'); });
 
 const DATA_BASE =
   import.meta.env.VITE_DATA_BASE ||

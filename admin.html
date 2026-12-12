@@ -7,24 +7,57 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500&family=Newsreader:opsz,wght@6..72,700&display=swap" rel="stylesheet" />
+  <style>html{background:#000;color:#d3dad9}</style>
 </head>
 <body>
   <header class="hdr">
     <div class="hdr-row">
-      <h1 class="title">Question Admin</h1>
+      <div class="hdr-left">
+        <a class="ib light" href="./" aria-label="Back to home" title="Home"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
+        <h1 class="title">Question Admin</h1>
+      </div>
       <span></span>
-      <span class="tag">Prototype: no login yet</span>
+      <div class="hdr-right"><a class="link-btn" href="quiz.html">Quiz</a><span class="tag">Admin</span></div>
     </div>
   </header>
   <div class="admin">
     <main id="viewer"></main>
     <aside class="side">
-      <h2 id="case-title">Case</h2>
+      <label class="meta">Case <select id="case-select"></select></label>
       <p class="meta" id="case-meta"></p>
       <p class="meta">Window
         <select id="wl"><option value="soft">Soft tissue</option><option value="bone">Bone</option><option value="lung">Lung</option><option value="brain">Brain</option></select>
       </p>
       <div id="seg-list"></div>
+
+      <section id="q-panel" hidden>
+        <h3 id="q-title"></h3>
+        <ul id="q-existing"></ul>
+        <form id="q-form" class="stack" novalidate>
+          <label class="field">Category <input id="q-category" list="cat-options" maxlength="60" /></label>
+          <datalist id="cat-options"><option>Skeletal</option><option>Neuro</option><option>Vascular</option><option>Soft tissue</option><option>Lymph nodes</option><option>Organs</option></datalist>
+          <label class="field">Question <textarea id="q-prompt" rows="3" maxlength="500"></textarea></label>
+          <label class="field">Structure name (shown after answering) <input id="q-label" maxlength="120" /></label>
+          <label class="field">Explanation (optional) <textarea id="q-expl" rows="3" maxlength="1500"></textarea></label>
+          <div class="card-actions">
+            <button class="btn" type="submit" id="q-save">Save question</button>
+            <button class="btn quiet" type="button" id="q-clear">Clear</button>
+          </div>
+          <p class="meta" id="q-msg" role="status"></p>
+        </form>
+      </section>
+
+      <details class="add-case">
+        <summary>Add a case</summary>
+        <form id="case-form" class="stack" novalidate>
+          <label class="field">Folder name in R2 (e.g. ct002) <input id="c-id" maxlength="60" /></label>
+          <label class="field">Title <input id="c-title" maxlength="200" /></label>
+          <label class="field">Anatomic site (e.g. Chest) <input id="c-site" maxlength="60" /></label>
+          <label class="field">Source / license note <textarea id="c-source" rows="2" maxlength="1000"></textarea></label>
+          <button class="btn" type="submit">Add case</button>
+          <p class="meta" id="c-msg" role="status"></p>
+        </form>
+      </details>
     </aside>
   </div>
   <footer class="foot"><span id="footer-msg">Starting…</span></footer>

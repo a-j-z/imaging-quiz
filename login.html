@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500&family=Newsreader:opsz,wght@6..72,700&display=swap" rel="stylesheet" />
+  <title>Log in</title>
+  <style>html{background:#000;color:#d3dad9}</style>
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-row">
+      <div class="hdr-left">
+        <a class="ib light" href="./" aria-label="Back to home" title="Home"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
+        <h1 class="title">Account</h1>
+      </div>
+    </div>
+  </header>
+  <main class="page">
+    <form class="card" id="login-form" novalidate>
+      <h2 class="card-title">Log in or sign up</h2>
+      <button class="btn wide" type="button" id="google-btn">Continue with Google</button>
+      <p class="or">or</p>
+      <label class="field">Email<input type="email" id="email" autocomplete="email" required /></label>
+      <label class="field">Password<input type="password" id="password" autocomplete="current-password" required /></label>
+      <div class="card-actions">
+        <button class="btn" type="submit">Log in</button>
+        <button class="btn quiet" type="button" id="signup-btn">Create account</button>
+      </div>
+      <p class="meta" id="login-msg" role="status"></p>
+    </form>
+  </main>
+  <footer class="foot"><span>Accounts are not connected yet.</span></footer>
+  <script type="module" src="/src/login.js"></script>
+</body>
+</html>
