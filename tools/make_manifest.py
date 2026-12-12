@@ -25,9 +25,48 @@ for p in (case / 'ct').iterdir():
     except Exception:
         continue
     if getattr(ds, 'Modality', '') in ('CT', 'MR') and hasattr(ds, 'ImagePositionPatient'):
-        items.append((float(ds.ImagePositionPatient[2]), f'ct/{p.name}'))
-items.sort()
-manifest = {'files': [name for _, name in items]}
+        items.append((float(ds.ImagePositionPatient[2]), f'ct/{p.name}', ds))
+items.sort(key=lambda t: t[0])
+manifest = {'files': [name for _, name, _ in items]}
+
+# ---- slice geometry, so the website can build the 3D view before any slice has downloaded ----
+def first_val(v, default=None):
+    if v is None:
+        return default
+    try:
+        return float(v[0]) if hasattr(v, '__len__') and not isinstance(v, str) else float(v)
+    except Exception:
+        return default
+
+first = items[0][2]
+uniform = all(
+    d.Rows == first.Rows and d.Columns == first.Columns
+    and [round(float(x), 4) for x in d.ImageOrientationPatient] == [round(float(x), 4) for x in first.ImageOrientationPatient]
+    and first_val(getattr(d, 'RescaleSlope', 1), 1.0) == first_val(getattr(first, 'RescaleSlope', 1), 1.0)
+    and first_val(getattr(d, 'RescaleIntercept', 0), 0.0) == first_val(getattr(first, 'RescaleIntercept', 0), 0.0)
+    for _, _, d in items
+)
+if uniform:
+    manifest['meta'] = {
+        'rows': int(first.Rows), 'columns': int(first.Columns),
+        'iop': [float(x) for x in first.ImageOrientationPatient],
+        'pixelSpacing': [float(x) for x in first.PixelSpacing],
+        'sliceThickness': first_val(getattr(first, 'SliceThickness', None)),
+        'samplesPerPixel': int(first.SamplesPerPixel), 'photometric': str(first.PhotometricInterpretation),
+        'bitsAllocated': int(first.BitsAllocated), 'bitsStored': int(first.BitsStored),
+        'highBit': int(first.HighBit), 'pixelRepresentation': int(first.PixelRepresentation),
+        'rescaleSlope': first_val(getattr(first, 'RescaleSlope', 1), 1.0),
+        'rescaleIntercept': first_val(getattr(first, 'RescaleIntercept', 0), 0.0),
+        'windowCenter': first_val(getattr(first, 'WindowCenter', None)),
+        'windowWidth': first_val(getattr(first, 'WindowWidth', None)),
+        'modality': str(first.Modality), 'sopClassUID': str(first.SOPClassUID),
+        'seriesUID': str(first.SeriesInstanceUID), 'studyUID': str(first.StudyInstanceUID),
+        'frameOfReferenceUID': str(first.FrameOfReferenceUID),
+        'ipp': [[float(x) for x in d.ImagePositionPatient] for _, _, d in items],
+        'sop': [str(d.SOPInstanceUID) for _, _, d in items],
+    }
+else:
+    print('WARNING: slices differ in size/orientation/rescale, so no geometry was written; the site will use the slow loading path.')
 
 # ---- segmentation ----
 def split_seg(seg_path, out_dir):

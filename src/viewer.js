@@ -19,13 +19,58 @@ const VIEWS = [
 const viewIds = VIEWS.map((v) => v.id);
 
 const MARKUP = `
-  <div class="pane" data-slot="0"><div class="vp" id="vp-axial"></div><div id="slice-label">Slice – / –</div></div>
+  <div class="pane" data-slot="0"><div class="vp" id="vp-axial"></div><div id="slice-placeholder" hidden>Slice</div><div id="slice-label">Slice – / –</div></div>
   <div class="pane" data-slot="1"><div class="vp" id="vp-coronal"></div></div>
   <div class="pane" data-slot="2"><div class="vp" id="vp-sagittal"></div></div>
   <div class="sep v"></div><div class="sep h"></div>
   <button class="ib cycle" aria-label="Cycle views">
     <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
   </button>`;
+
+const FULL = Enums.ImageQualityStatus?.FULL_RESOLUTION;
+const isFull = (v) => (FULL !== undefined ? v === FULL : !!v);
+
+/**
+ * Teach Cornerstone each slice's geometry from the manifest, so the volume can be created
+ * before any pixel data has downloaded. Returns a function that removes the provider again.
+ */
+function registerMeta(imageIds, m) {
+  const index = new Map(imageIds.map((id, i) => [id, i]));
+  const rowCos = m.iop.slice(0, 3), colCos = m.iop.slice(3, 6);
+  const provider = (type, imageId) => {
+    const i = index.get(imageId);
+    if (i === undefined) return undefined;
+    switch (type) {
+      case 'imagePlaneModule':
+        return {
+          rows: m.rows, columns: m.columns, imageOrientationPatient: m.iop, rowCosines: rowCos, columnCosines: colCos,
+          imagePositionPatient: m.ipp[i], pixelSpacing: m.pixelSpacing, rowPixelSpacing: m.pixelSpacing[0],
+          columnPixelSpacing: m.pixelSpacing[1], sliceThickness: m.sliceThickness, frameOfReferenceUID: m.frameOfReferenceUID,
+          usingDefaultValues: false,
+        };
+      case 'imagePixelModule':
+        return {
+          samplesPerPixel: m.samplesPerPixel, photometricInterpretation: m.photometric, rows: m.rows, columns: m.columns,
+          bitsAllocated: m.bitsAllocated, bitsStored: m.bitsStored, highBit: m.highBit, pixelRepresentation: m.pixelRepresentation,
+          planarConfiguration: 0, pixelAspectRatio: 1,
+        };
+      case 'generalSeriesModule':
+        return { modality: m.modality, seriesInstanceUID: m.seriesUID, studyInstanceUID: m.studyUID };
+      case 'sopCommonModule':
+        return { sopClassUID: m.sopClassUID, sopInstanceUID: m.sop[i] };
+      case 'generalImageModule':
+        return { sopInstanceUID: m.sop[i], sopInstanceUid: m.sop[i], instanceNumber: i + 1 };
+      case 'modalityLutModule':
+        return { rescaleSlope: m.rescaleSlope, rescaleIntercept: m.rescaleIntercept, rescaleType: 'HU' };
+      case 'voiLutModule':
+        return m.windowCenter != null ? { windowCenter: m.windowCenter, windowWidth: m.windowWidth } : undefined;
+      default:
+        return undefined;
+    }
+  };
+  metaData.addProvider(provider, 10000); // answered before the loader's own provider
+  return () => metaData.removeProvider(provider);
+}
 
 /** Stable, well-separated color per segment: same case + segment number always gives the same color. */
 export function segmentColor(caseId, n) {
@@ -38,7 +83,7 @@ export function segmentColor(caseId, n) {
   return [f(0), f(8), f(4)].map((x) => Math.round(x * 255));
 }
 
-export function createViewer(container, { onMessage = () => {}, onMarker = () => {} } = {}) {
+export function createViewer(container, { onMessage = () => {}, onMarker = () => {}, onProgress = () => {} } = {}) {
   container.innerHTML = MARKUP;
   container.style.setProperty('--col', '62%');
   container.style.setProperty('--row', '50%');
@@ -49,7 +94,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   let initialized = false, wired = false, ready = false, wl = [400, 40];
   let marker = null, markerEnabled = false, tol = 2.5; // marker = world point; tol = mm from a view's plane
   const prefetched = new Set();
-  let segGen = 0;  // makes every segmentation load's ids unique
+  let segGen = 0;
+  let progressTimer = null, unregisterMeta = null;  // makes every segmentation load's ids unique
 
   /* ---------- reference lines ---------- */
   const lines = {};
@@ -208,6 +254,41 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     });
   }
 
+  // Which CT slice is the axial view showing, and has its pixel data arrived yet?
+  function nearestSlice(p) {
+    let best = 0, bestD = Infinity;
+    imageIds.forEach((imgId, s) => {
+      const m = metaData.get('imagePlaneModule', imgId);
+      const d = Math.abs(dot(sub(p, m.imagePositionPatient), cross(m.rowCosines, m.columnCosines)));
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    return best;
+  }
+  function updatePlaceholder() {
+    const ph = $('#slice-placeholder');
+    const vol = ready ? cache.getVolume(volumeId) : null;
+    const frames = vol?.cachedFrames;
+    if (!Array.isArray(frames)) { ph.hidden = true; return; }
+    const vp = engine.getViewport('axial');
+    const s = nearestSlice(vp.getCamera().focalPoint);
+    const frame = vol.imageIds ? vol.imageIds.indexOf(imageIds[s]) : s;
+    ph.textContent = `Slice ${vp.getSliceIndex() + 1}`;
+    ph.hidden = isFull(frames[frame >= 0 ? frame : s]);
+  }
+  function watchLoading() {
+    clearInterval(progressTimer);
+    const tick = () => {
+      const frames = cache.getVolume(volumeId)?.cachedFrames;
+      const total = imageIds.length;
+      const n = Array.isArray(frames) ? frames.filter(isFull).length : total;
+      onProgress(n, total);
+      updatePlaceholder();
+      if (n >= total) clearInterval(progressTimer);
+    };
+    progressTimer = setInterval(tick, 400);
+    tick();
+  }
+
   /** Free the memory of a case we are leaving (best effort). */
   function releaseCase(prev) {
     prev.segIds.forEach((sid) => {
@@ -216,6 +297,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       });
       try { segmentation.removeSegmentation(sid); } catch (e) { /* already gone */ }
     });
+    try { cache.getVolume(prev.volumeId)?.cancelLoading?.(); } catch (e) { /* not loading */ }
+    try { prev.unregister?.(); } catch (e) { /* already gone */ }
     try { cache.removeVolumeLoadObject(prev.volumeId); } catch (e) { /* already gone */ }
     prev.imageIds.forEach((id) => { try { cache.removeImageLoadObject(id); } catch (e) { /* already gone */ } });
   }
@@ -229,9 +312,10 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       await toolsInit();
       initialized = true;
     }
-    const res = await fetch(`${dataBase}/${id}/manifest.json`);
+    const res = await fetch(`${dataBase}/${id}/manifest.json`, { cache: 'no-cache' }); // never use a stale copy
     if (!res.ok) throw new Error(`manifest.json: HTTP ${res.status}`);
     const manifest = await res.json();
+    const progressive = !!manifest.meta && !location.search.includes('preload');
     const newIds = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
 
     if (!engine) {
@@ -253,20 +337,23 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       });
     }
 
-    // Cache all slices first (volume views need each slice's metadata)
-    let n = 0;
-    const queue = [...newIds];
-    await Promise.all(Array.from({ length: 8 }, async () => {
-      while (queue.length) {
-        await imageLoader.loadAndCacheImage(queue.shift());
-        onMessage(`Loading slices ${++n} / ${newIds.length}…`);
-      }
-    }));
+    if (!progressive) {
+      // Old manifests have no geometry: download every slice first so Cornerstone learns it
+      let n = 0;
+      const queue = [...newIds];
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        while (queue.length) {
+          await imageLoader.loadAndCacheImage(queue.shift());
+          onMessage(`Loading slices ${++n} / ${newIds.length}…`);
+        }
+      }));
+    }
 
-    const prev = { volumeId, imageIds, segIds };
+    const prev = { volumeId, imageIds, segIds, unregister: unregisterMeta };
     caseId = id; imageIds = newIds; segIds = []; layerValues = []; segLayers = [];
     centerCache.clear();
     marker = null; ready = false;
+    unregisterMeta = progressive ? registerMeta(newIds, manifest.meta) : null; // before the volume is created
     volumeId = `cornerstoneStreamingImageVolume:${id}`;
     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds });
     volume.load();
@@ -277,6 +364,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     }
     ready = true;
     setWindowLevel(...wl);
+    watchLoading();
 
     // A marker shows on a view while that view's slice is within half a voxel of it
     if (imageIds.length > 1) {
@@ -303,6 +391,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       }));
       const label = $('#slice-label');
       vpEl('axial').addEventListener(Enums.Events.CAMERA_MODIFIED, () => {
+        updatePlaceholder();
         const vp = engine.getViewport('axial');
         label.textContent = `Slice ${vp.getSliceIndex() + 1} / ${vp.getNumberOfSlices()}`;
       });
@@ -333,31 +422,46 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     centerCache.clear();
   }
 
-  async function loadSegmentation(segUrl, segments = [], { countSlices = false } = {}) {
-    unloadSegmentation();
+  /**
+   * Load a SEG file. By default it replaces whatever segmentation was loaded; with { append: true, number }
+   * it adds one more single-segment file next to the ones already loaded (used by the admin page).
+   * Returns { layerCount, sliceCounts }; sliceCounts is only filled in when countSlices is true.
+   */
+  async function loadSegmentation(segUrl, segments = [], { countSlices = false, append = false, number = null } = {}) {
+    if (!append) unloadSegmentation();
     onMessage('Loading segmentation…');
     const buf = await (await fetch(segUrl)).arrayBuffer();
+    await new Promise((r) => setTimeout(r, 20)); // let the page repaint before the heavy decode
 
-    // The adapter reads each CT slice from the image cache; make sure all are still there
-    const missing = imageIds.filter((id) => !cache.getImage(id));
-    for (const id of missing) await imageLoader.loadAndCacheImage(id);
-
-    const out = await adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer(
+    const decode = () => adaptersSEG.Cornerstone3D.Segmentation.createFromDICOMSegBuffer(
       imageIds, buf, { metadataProvider: metaData }
     );
+    let out;
+    try {
+      out = await decode();
+    } catch (err) {
+      // Some setups need the CT slices in the image cache: load them, then try once more
+      console.warn('SEG decode failed; caching the CT slices and retrying', err);
+      for (const id of imageIds.filter((x) => !cache.getImage(x))) await imageLoader.loadAndCacheImage(id);
+      out = await decode();
+    }
     const raw = out.labelMapImages;
     if (!raw) throw new Error(`Unexpected SEG result (keys: ${Object.keys(out).join(', ')})`);
     const layerImgs = Array.isArray(raw[0]) ? raw : [raw];
-    segLayers = layerImgs;
-    centerCache.clear();
 
+    const base = segIds.length;
     const gen = ++segGen;
-    segIds = layerImgs.map((_, k) => `${SEG_ID}-${caseId}-${gen}-${k}`);
+    const newSegIds = layerImgs.map((_, k) => `${SEG_ID}-${caseId}-${gen}-${k}`);
+    segIds = [...segIds, ...newSegIds];
+    segLayers = [...segLayers, ...layerImgs];
+    if (!append) centerCache.clear();
     segmentation.addSegmentations(layerImgs.map((imgs, k) => ({
-      segmentationId: segIds[k],
+      segmentationId: newSegIds[k],
       representation: { type: LABELMAP, data: { imageIds: imgs.map((img) => img.imageId) } },
     })));
     // Nothing is attached to the viewports yet: segments appear only when shown (see setSegmentVisible)
+
+    if (number != null) layerImgs.forEach((_, k) => { layerValues[base + k] = new Set([number]); });
 
     const sliceCounts = {};
     if (countSlices) {
@@ -370,8 +474,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
           for (let i = 0; i < px.length; i++) if (px[i]) seen.add(px[i]);
           seen.forEach((v) => { sliceCounts[v] = (sliceCounts[v] || 0) + 1; inLayer.add(v); });
         }
-        layerValues[k] = inLayer;
-        console.info(`SEG layer ${k} (${segIds[k]}) contains segment values:`, [...inLayer]);
+        layerValues[base + k] = inLayer;
       });
     }
     return { layerCount: layerImgs.length, sliceCounts };
@@ -536,10 +639,10 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     if (prefetched.has(id) || id === caseId) return;
     prefetched.add(id);
     try {
-      const manifest = await (await fetch(`${dataBase}/${id}/manifest.json`)).json();
-      const queue = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
+      const manifest = await (await fetch(`${dataBase}/${id}/manifest.json`, { cache: 'no-cache' })).json();
+      const queue = manifest.files.map((f) => `${dataBase}/${id}/${f}`);
       await Promise.all(Array.from({ length: 4 }, async () => {
-        while (queue.length) await imageLoader.loadAndCacheImage(queue.shift()).catch(() => {});
+        while (queue.length) await fetch(queue.shift()).then((r) => r.arrayBuffer()).catch(() => {});
       }));
     } catch (err) { console.warn('Prefetch failed for', id, err); }
   }

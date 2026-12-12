@@ -10,12 +10,33 @@ const WL = { soft: [400, 40], bone: [1800, 400], lung: [1500, -600], brain: [80,
 
 const $ = (s) => document.querySelector(s);
 const setMsg = (t) => ($('#footer-msg').textContent = t);
-const viewer = createViewer($('#viewer'), { onMessage: setMsg });
+const viewer = createViewer($('#viewer'), {
+  onMessage: setMsg,
+  onProgress: (n, t) => { if (n < t) setMsg(`Loading slices ${n} / ${t}…`); },
+});
 
 let caseId = null, segments = [], sliceCounts = {}, questions = [];
 let current = null, fileCount = 0;
 let selectedSeg = null, editingId = null;
 const shown = new Set();
+const loaded = new Set();          // segments whose (small) file has been loaded into the viewer
+let segmentFiles = {};             // segment number -> file path from the manifest
+let loadChain = Promise.resolve(); // segment loads run one at a time
+
+function ensureLoaded(num) {
+  if (loaded.has(num)) return Promise.resolve();
+  const p = loadChain.then(async () => {
+    if (loaded.has(num)) return;
+    const file = segmentFiles[num];
+    if (!file) throw new Error(`Segment ${num} has no data file (it is empty).`);
+    setMsg(`Loading segment ${num}…`);
+    await viewer.loadSegmentation(`${DATA_BASE}/${caseId}/${file}`, [], { append: true, number: num });
+    loaded.add(num);
+    setMsg('Ready.');
+  });
+  loadChain = p.catch(() => {});
+  return p;
+}
 
 // License -> may it be used in paid features? (non-commercial licenses never may)
 const LICENSES = {
@@ -41,6 +62,7 @@ function renderSegments() {
     row.querySelector('.seg-sub').textContent = `#${s.number}, ${slices ? slices + ' slices' : 'empty'}`;
     const cb = row.querySelector('input');
     cb.checked = shown.has(s.number);
+    cb.disabled = !slices;
     cb.addEventListener('change', () => toggle(s.number, cb.checked));
     const btn = row.querySelector('.seg-btn');
     btn.textContent = `Questions (${count})`;
@@ -48,10 +70,18 @@ function renderSegments() {
     list.appendChild(row);
   });
 }
-function toggle(num, on) {
+async function toggle(num, on) {
   if (on) shown.add(num); else shown.delete(num);
-  viewer.setSegmentVisible(num, on);
-  if (on) viewer.centerOnSegment(num);
+  try {
+    if (on) { await ensureLoaded(num); if (!shown.has(num)) return; } // unticked while loading
+    await viewer.setSegmentVisible(num, on);
+    if (on) viewer.centerOnSegment(num);
+  } catch (err) {
+    console.error(err);
+    shown.delete(num);
+    setMsg(`Error: ${err.message}`);
+    renderSegments();
+  }
 }
 function selectSegment(num) {
   selectedSeg = num;
@@ -228,11 +258,14 @@ async function run() {
   fileCount = manifest.files.length;
   fillEditForm();
   renderCaseMeta();
-  if (!manifest.seg) { setMsg('This case has no segmentation file.'); return; }
-
-  const seg = await viewer.loadSegmentation(`${DATA_BASE}/${caseId}/${manifest.seg}`, segments, { countSlices: true });
-  sliceCounts = seg.sliceCounts;
+  if (!segments.length) { setMsg('This case has no segmentation.'); return; }
+  if (!segments.some((s) => s.file)) {
+    setMsg('No per-segment files yet: run tools/make_manifest.py and upload the result.');
+    return;
+  }
+  sliceCounts = Object.fromEntries(segments.map((s) => [s.number, s.slices ?? (s.file ? 1 : 0)]));
+  segmentFiles = Object.fromEntries(segments.filter((s) => s.file).map((s) => [s.number, s.file]));
   await loadQuestions();
-  setMsg(`Loaded ${manifest.files.length} slices and ${segments.length} segments.`);
+  setMsg('Ready. Tick a segment to load and show it.');
 }
 run().catch((err) => { console.error(err); setMsg(`Error: ${err.message} (see browser console)`); });

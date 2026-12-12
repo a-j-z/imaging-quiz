@@ -16,9 +16,14 @@ initNav().then((user) => { if (!user) location.replace('login.html'); });
 
 let questions = [], index = 0, loadedCaseId = null, manifest = null, busy = true, token = 0;
 let currentSegKey = null, segReady = false, segChain = Promise.resolve();
+let sliceProgress = [0, 0];
 const results = new Map(); // question id -> { marker, hit, distance }
 
-const viewer = createViewer($('#viewer'), { onMessage: setMsg, onMarker: () => updateButtons() });
+const viewer = createViewer($('#viewer'), {
+  onMessage: setMsg,
+  onMarker: () => updateButtons(),
+  onProgress: (n, t) => { sliceProgress = [n, t]; refreshStatus(); },
+});
 
 // Don't leave keyboard focus on a clicked button (Space would re-trigger it)
 document.addEventListener('click', (e) => {
@@ -56,6 +61,14 @@ function scoreText() {
   return `Answered ${done.length} of ${questions.length}, ${done.filter((r) => r.hit).length} correct.`;
 }
 
+/** One footer line that combines what is still loading, or the score once everything is ready. */
+function refreshStatus() {
+  const parts = [];
+  if (sliceProgress[1] && sliceProgress[0] < sliceProgress[1]) parts.push(`Loading slices ${sliceProgress[0]} / ${sliceProgress[1]}`);
+  if (currentSegKey && !segReady) parts.push('Loading answer data');
+  setMsg(parts.length ? `${parts.join(', ')}…` : scoreText());
+}
+
 /** Load the CT for a case (fast path to a usable viewer). The segmentation loads separately. */
 async function loadCaseFor(caseId) {
   loadedCaseId = null;
@@ -74,9 +87,9 @@ function startSegment(q) {
     const small = !!entry?.file;       // small per-segment file (see tools/make_manifest.py)
     const file = entry?.file ?? manifest.seg;
     if (!file) throw new Error('This case has no segmentation file.');
-    if (!small) console.warn('No per-segment file in the manifest: loading the full SEG (slow). Re-run tools/make_manifest.py.');
+    if (!small) console.warn('No per-segment file for this segment in the manifest, so loading the full SEG (slow). Found:', entry, 'segments:', manifest.segments);
     await viewer.loadSegmentation(`${DATA_BASE}/${q.case_id}/${file}`, manifest.segments || [], { countSlices: !small });
-    if (currentSegKey === key) { segReady = true; setMsg(scoreText()); updateButtons(); }
+    if (currentSegKey === key) { segReady = true; refreshStatus(); updateButtons(); }
   }).catch((err) => {
     console.error(err);
     setMsg(`Could not load the answer data: ${err.message}`);
@@ -124,9 +137,9 @@ async function showQuestion(i) {
 
     // The CT is ready: let the student look around and place a marker right away.
     busy = false;
-    setMsg('Loading answer data…');
-    updateButtons();
     const ready = startSegment(q);
+    refreshStatus();
+    updateButtons();
     const key = currentSegKey;
     if (res) ready.then(() => { if (mine === token && currentSegKey === key && segReady) reveal(q, res); });
 
