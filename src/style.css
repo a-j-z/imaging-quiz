@@ -165,3 +165,13 @@ a.ib { text-decoration: none; }
 .field textarea:focus-visible { outline: 1px solid var(--white); outline-offset: 3px; }
 .add-case { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--foot); color: var(--steel); }
 .add-case summary { cursor: pointer; margin-bottom: 12px; }
+.field select { margin-left: 0; padding: 10px 12px; font-size: 15px; }
+
+/* ---------- quiz: marker, feedback, disabled submit ---------- */
+.marker { position: absolute; z-index: 2; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 1px solid var(--white); border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+.marker::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; background: var(--white); border-radius: 50%; }
+#viewer[data-marker="1"]:not([data-mode="pan"]):not([data-mode="zoom"]) .pane { cursor: crosshair; }
+.submit:disabled { color: var(--foot); border-color: var(--foot); cursor: default; }
+.q-help { max-height: 7.5em; overflow: auto; }
+.fb-hit { color: var(--white); }
+.fb-miss { color: var(--mist); }

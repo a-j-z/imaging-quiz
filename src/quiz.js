@@ -1,18 +1,24 @@
 import './style.css';
 import { createViewer } from './viewer.js';
 import { initNav } from './session.js';
-
-// The quiz is for signed-in users: send everyone else to the login page
-initNav().then((user) => { if (!user) location.replace('login.html'); });
+import { supabase } from './supabase.js';
 
 const DATA_BASE =
   import.meta.env.VITE_DATA_BASE ||
   `${window.location.origin}${import.meta.env.BASE_URL}data`;
-const CASE_ID = 'ct001';
 
 const $ = (s) => document.querySelector(s);
 const setMsg = (t) => ($('#footer-msg').textContent = t);
-const viewer = createViewer($('#viewer'), { onMessage: setMsg });
+const DEFAULT_HELP = $('#q-help').innerHTML;
+
+// The quiz is for signed-in users: send everyone else to the login page
+initNav().then((user) => { if (!user) location.replace('login.html'); });
+
+let questions = [], index = 0, loadedCaseId = null, manifest = null, busy = true, token = 0;
+let currentSegKey = null, segReady = false, segChain = Promise.resolve();
+const results = new Map(); // question id -> { marker, hit, distance }
+
+const viewer = createViewer($('#viewer'), { onMessage: setMsg, onMarker: () => updateButtons() });
 
 // Don't leave keyboard focus on a clicked button (Space would re-trigger it)
 document.addEventListener('click', (e) => {
@@ -20,15 +26,145 @@ document.addEventListener('click', (e) => {
   if (b && e.detail > 0) b.blur();
 });
 
+// Window/level presets
+document.querySelectorAll('.wl[data-w]').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.wl').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    viewer.setWindowLevel(+btn.dataset.w, +btn.dataset.l);
+  })
+);
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function updateButtons() {
+  const q = questions[index];
+  $('#btn-prev').disabled = busy || index <= 0;
+  $('#btn-next').disabled = busy || index >= questions.length - 1;
+  // Submit needs a marker AND the answer data (the segmentation) to be loaded
+  $('#submit-btn').disabled = busy || !q || results.has(q.id) || !viewer.getMarker() || !segReady;
+}
+
+function scoreText() {
+  const done = [...results.values()];
+  return `Answered ${done.length} of ${questions.length}, ${done.filter((r) => r.hit).length} correct.`;
+}
+
+/** Load the CT for a case (fast path to a usable viewer). The segmentation loads separately. */
+async function loadCaseFor(caseId) {
+  loadedCaseId = null;
+  ({ manifest } = await viewer.loadCase(DATA_BASE, caseId));
+  loadedCaseId = caseId;
+}
+
+/** Load only this question's segment, in the background. Resolves when it is ready for grading. */
+function startSegment(q) {
+  const key = `${q.case_id}:${q.segment_number}`;
+  currentSegKey = key;
+  segReady = false;
+  segChain = segChain.then(async () => {
+    if (currentSegKey !== key) return; // the student already moved on
+    const entry = (manifest.segments || []).find((s) => s.number === q.segment_number);
+    const small = !!entry?.file;       // small per-segment file (see tools/make_manifest.py)
+    const file = entry?.file ?? manifest.seg;
+    if (!file) throw new Error('This case has no segmentation file.');
+    if (!small) console.warn('No per-segment file in the manifest: loading the full SEG (slow). Re-run tools/make_manifest.py.');
+    await viewer.loadSegmentation(`${DATA_BASE}/${q.case_id}/${file}`, manifest.segments || [], { countSlices: !small });
+    if (currentSegKey === key) { segReady = true; setMsg(scoreText()); updateButtons(); }
+  }).catch((err) => {
+    console.error(err);
+    setMsg(`Could not load the answer data: ${err.message}`);
+  });
+  return segChain;
+}
+
+/** After submitting: show the structure, jump to it, and explain. */
+function reveal(q, res) {
+  viewer.setSegmentVisible(q.segment_number, true);
+  viewer.centerOnSegment(q.segment_number);
+  const name = q.answer_label || 'the structure';
+  const strong = document.createElement('strong');
+  strong.className = res.hit ? 'fb-hit' : 'fb-miss';
+  strong.textContent = res.hit ? 'Correct. ' : 'Not quite. ';
+  const detail = res.hit
+    ? `You marked ${name}.`
+    : `Your marker was ${res.distance != null ? Math.round(res.distance) + ' mm' : 'outside'} from the center of ${name}.`;
+  const help = $('#q-help');
+  help.textContent = '';
+  help.append(strong, detail + (q.explanation ? ` ${q.explanation}` : ''));
+}
+
+async function showQuestion(i) {
+  const mine = ++token;
+  busy = true;
+  index = i;
+  currentSegKey = null;  // anything still loading for the previous question is now stale
+  segReady = false;
+  updateButtons();
+  const q = questions[i];
+  $('#q-num').textContent = `Question ${i + 1} of ${questions.length}.`;
+  $('#q-text').textContent = q.prompt;
+  $('#q-help').innerHTML = DEFAULT_HELP;
+  viewer.setMarkerEnabled(false);
+  try {
+    await segChain;                       // let an in-flight answer-data load finish first
+    if (mine !== token) return;
+    viewer.unloadSegmentation();          // the previous question's structure must disappear
+    if (loadedCaseId !== q.case_id) await loadCaseFor(q.case_id);
+    if (mine !== token) return;
+    viewer.resetView();
+    const res = results.get(q.id);
+    if (res) viewer.setMarker(res.marker); else viewer.setMarkerEnabled(true);
+
+    // The CT is ready: let the student look around and place a marker right away.
+    busy = false;
+    setMsg('Loading answer data…');
+    updateButtons();
+    const ready = startSegment(q);
+    const key = currentSegKey;
+    if (res) ready.then(() => { if (mine === token && currentSegKey === key && segReady) reveal(q, res); });
+
+    const next = questions[i + 1];
+    if (next && next.case_id !== loadedCaseId) viewer.prefetchCase(DATA_BASE, next.case_id);
+  } catch (err) {
+    console.error(err);
+    setMsg(`Error: ${err.message} (see browser console)`);
+    if (mine === token) busy = false;
+  } finally {
+    if (mine === token) updateButtons();
+  }
+}
+
+$('#btn-prev').addEventListener('click', () => showQuestion(index - 1));
+$('#btn-next').addEventListener('click', () => showQuestion(index + 1));
+$('#submit-btn').addEventListener('click', () => {
+  const q = questions[index];
+  const marker = viewer.getMarker();
+  if (!q || !marker || !segReady || results.has(q.id)) return;
+  const res = { marker, ...viewer.gradeMarker(q.segment_number, marker) };
+  results.set(q.id, res);
+  viewer.setMarkerEnabled(false);
+  reveal(q, res);
+  setMsg(scoreText());
+  updateButtons();
+});
+
 async function run() {
-  const { imageIds } = await viewer.loadCase(DATA_BASE, CASE_ID);
-  document.querySelectorAll('.wl[data-w]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.wl').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      viewer.setWindowLevel(+btn.dataset.w, +btn.dataset.l);
-    })
-  );
-  setMsg(`Loaded ${imageIds.length} slices.`);
+  const { data, error } = await supabase.from('questions').select('*').eq('question_type', 'mark_inside_mask');
+  if (error) throw error;
+  questions = shuffle(data);
+  if (!questions.length) {
+    $('#q-num').textContent = 'No questions yet.';
+    $('#q-help').textContent = 'Questions are added from the admin page.';
+    setMsg('');
+    return;
+  }
+  await showQuestion(0);
 }
 run().catch((err) => { console.error(err); setMsg(`Error: ${err.message} (see browser console)`); });

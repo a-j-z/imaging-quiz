@@ -13,8 +13,18 @@ const setMsg = (t) => ($('#footer-msg').textContent = t);
 const viewer = createViewer($('#viewer'), { onMessage: setMsg });
 
 let caseId = null, segments = [], sliceCounts = {}, questions = [];
+let current = null, fileCount = 0;
 let selectedSeg = null, editingId = null;
 const shown = new Set();
+
+// License -> may it be used in paid features? (non-commercial licenses never may)
+const LICENSES = {
+  'CC BY 3.0': true, 'CC BY 4.0': true, 'CC0 1.0': true, 'Own work': true,
+  'CC BY-NC 3.0': false, 'CC BY-NC 4.0': false, 'Other / unknown': false,
+};
+const licenseSelect = $('#c-license');
+licenseSelect.add(new Option('Choose a license…', ''));
+Object.keys(LICENSES).forEach((name) => licenseSelect.add(new Option(name, name)));
 
 /* ---------- segment list ---------- */
 function renderSegments() {
@@ -41,10 +51,12 @@ function renderSegments() {
 function toggle(num, on) {
   if (on) shown.add(num); else shown.delete(num);
   viewer.setSegmentVisible(num, on);
+  if (on) viewer.centerOnSegment(num);
 }
 function selectSegment(num) {
   selectedSeg = num;
   if (!shown.has(num)) toggle(num, true);
+  else viewer.centerOnSegment(num);
   resetForm();
   renderSegments();
   renderQuestionPanel();
@@ -62,6 +74,10 @@ function renderQuestionPanel() {
   if (selectedSeg == null) return;
   const seg = segments.find((s) => s.number === selectedSeg);
   $('#q-title').textContent = `Segment #${selectedSeg}: ${seg?.label ?? ''}`;
+  const segSel = $('#q-segment');
+  segSel.textContent = '';
+  segments.forEach((s) => segSel.add(new Option(`#${s.number}: ${s.label}`, String(s.number))));
+  if (!editingId) segSel.value = String(selectedSeg);
   const ul = $('#q-existing');
   ul.textContent = '';
   questions.filter((q) => q.segment_number === selectedSeg).forEach((q) => {
@@ -73,6 +89,7 @@ function renderQuestionPanel() {
     edit.type = 'button'; edit.className = 'mini'; edit.textContent = 'Edit';
     edit.addEventListener('click', () => {
       editingId = q.id;
+      $('#q-segment').value = String(q.segment_number);
       $('#q-category').value = q.category;
       $('#q-prompt').value = q.prompt;
       $('#q-label').value = q.answer_label ?? '';
@@ -105,7 +122,7 @@ $('#q-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const row = {
     case_id: caseId,
-    segment_number: selectedSeg,
+    segment_number: +$('#q-segment').value || selectedSeg,
     category: $('#q-category').value.trim(),
     prompt: $('#q-prompt').value.trim(),
     answer_label: $('#q-label').value.trim() || null,
@@ -117,6 +134,8 @@ $('#q-form').addEventListener('submit', async (e) => {
     ? await supabase.from('questions').update({ ...row, updated_at: new Date().toISOString() }).eq('id', editingId)
     : await supabase.from('questions').insert(row);
   if (error) return qmsg(error.message);
+  selectedSeg = row.segment_number;
+  if (!shown.has(selectedSeg)) toggle(selectedSeg, true);
   resetForm();
   await loadQuestions();
   qmsg('Saved.');
@@ -128,12 +147,58 @@ $('#case-form').addEventListener('submit', async (e) => {
   const row = {
     id: $('#c-id').value.trim(), title: $('#c-title').value.trim(),
     site: $('#c-site').value.trim(), source_note: $('#c-source').value.trim() || null,
+    license: licenseSelect.value, commercial_use_ok: LICENSES[licenseSelect.value] ?? false,
   };
   const say = (t) => ($('#c-msg').textContent = t);
-  if (!row.id || !row.title || !row.site) return say('Folder name, title and site are required.');
+  if (!row.id || !row.title || !row.site || !row.license) return say('Folder name, title, site and license are required.');
   const { error } = await supabase.from('cases').insert(row);
   if (error) return say(error.message);
   location.search = `?case=${encodeURIComponent(row.id)}`;
+});
+
+/* ---------- edit / delete case ---------- */
+const editLicense = $('#e-license');
+Object.keys(LICENSES).forEach((n) => editLicense.add(new Option(n, n)));
+function fillEditForm() {
+  $('#edit-case').hidden = false;
+  $('#e-id').value = current.id;
+  $('#e-title').value = current.title;
+  $('#e-site').value = current.site;
+  if (![...editLicense.options].some((o) => o.value === current.license)) {
+    editLicense.add(new Option(current.license, current.license));
+  }
+  editLicense.value = current.license;
+  $('#e-source').value = current.source_note ?? '';
+}
+function renderCaseMeta() {
+  $('#case-meta').textContent = `${current.title}. ${current.site}, ${fileCount} slices, ${segments.length} segments. License: ${current.license}${current.commercial_use_ok ? '' : ' (not for paid use)'}`;
+}
+$('#edit-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const say = (t) => ($('#e-msg').textContent = t);
+  const license = editLicense.value;
+  const row = {
+    title: $('#e-title').value.trim(),
+    site: $('#e-site').value.trim(),
+    source_note: $('#e-source').value.trim() || null,
+    license,
+    commercial_use_ok: license in LICENSES ? LICENSES[license] : false, // unrecognized licenses stay non-commercial
+  };
+  if (!row.title || !row.site) return say('Title and site are required.');
+  say('Saving…');
+  const { error } = await supabase.from('cases').update(row).eq('id', caseId);
+  if (error) return say(error.message);
+  Object.assign(current, row);
+  $('#case-select').selectedOptions[0].textContent = `${current.id}: ${current.title}`;
+  renderCaseMeta();
+  say('Saved.');
+});
+$('#e-delete').addEventListener('click', async () => {
+  const typed = prompt(`This deletes case "${caseId}" and its ${questions.length} question(s). The scan files in R2 are NOT deleted.\n\nType the folder name to confirm:`);
+  if (typed !== caseId) return;
+  const { error } = await supabase.from('cases').delete().eq('id', caseId);
+  if (error) return ($('#e-msg').textContent = error.message);
+  location.search = '';
 });
 
 /* ---------- start ---------- */
@@ -141,7 +206,7 @@ async function run() {
   // Convenience only: the real protection is the database rules (supabase/02_cases_questions.sql).
   if (!(await isAdmin())) { location.replace('./'); return; }
 
-  const { data: cases, error } = await supabase.from('cases').select('id,title,site').order('id');
+  const { data: cases, error } = await supabase.from('cases').select('id,title,site,license,commercial_use_ok,source_note').order('id');
   if (error) throw error;
   const select = $('#case-select');
   cases.forEach((c) => select.add(new Option(`${c.id}: ${c.title}`, c.id)));
@@ -149,18 +214,20 @@ async function run() {
   $('#wl').addEventListener('change', (e) => viewer.setWindowLevel(...WL[e.target.value]));
 
   if (!cases.length) {
-    $('.add-case').open = true;
+    $('#add-case').open = true;
     setMsg('No cases yet. Add one in the sidebar (its folder must already exist in R2).');
     return;
   }
   const wanted = new URLSearchParams(location.search).get('case');
-  const current = cases.find((c) => c.id === wanted) ?? cases[0];
+  current = cases.find((c) => c.id === wanted) ?? cases[0];
   caseId = current.id;
   select.value = caseId;
 
   const { manifest } = await viewer.loadCase(DATA_BASE, caseId);
   segments = manifest.segments || [];
-  $('#case-meta').textContent = `${current.site}, ${manifest.files.length} slices, ${segments.length} segments`;
+  fileCount = manifest.files.length;
+  fillEditForm();
+  renderCaseMeta();
   if (!manifest.seg) { setMsg('This case has no segmentation file.'); return; }
 
   const seg = await viewer.loadSegmentation(`${DATA_BASE}/${caseId}/${manifest.seg}`, segments, { countSlices: true });

@@ -34,6 +34,7 @@
         <h3 id="q-title"></h3>
         <ul id="q-existing"></ul>
         <form id="q-form" class="stack" novalidate>
+          <label class="field">Segment <select id="q-segment"></select></label>
           <label class="field">Category <input id="q-category" list="cat-options" maxlength="60" /></label>
           <datalist id="cat-options"><option>Skeletal</option><option>Neuro</option><option>Vascular</option><option>Soft tissue</option><option>Lymph nodes</option><option>Organs</option></datalist>
           <label class="field">Question <textarea id="q-prompt" rows="3" maxlength="500"></textarea></label>
@@ -47,13 +48,30 @@
         </form>
       </section>
 
-      <details class="add-case">
+      <details class="add-case" id="edit-case" hidden>
+        <summary>Edit this case</summary>
+        <form id="edit-form" class="stack" novalidate>
+          <label class="field">Folder name (cannot be changed) <input id="e-id" disabled /></label>
+          <label class="field">Title <input id="e-title" maxlength="200" /></label>
+          <label class="field">Anatomic site <input id="e-site" maxlength="60" /></label>
+          <label class="field">License <select id="e-license"></select></label>
+          <label class="field">Source / citation note <textarea id="e-source" rows="4" maxlength="1000"></textarea></label>
+          <div class="card-actions">
+            <button class="btn" type="submit">Save changes</button>
+            <button class="btn quiet" type="button" id="e-delete">Delete case</button>
+          </div>
+          <p class="meta" id="e-msg" role="status"></p>
+        </form>
+      </details>
+
+      <details class="add-case" id="add-case">
         <summary>Add a case</summary>
         <form id="case-form" class="stack" novalidate>
           <label class="field">Folder name in R2 (e.g. ct002) <input id="c-id" maxlength="60" /></label>
           <label class="field">Title <input id="c-title" maxlength="200" /></label>
           <label class="field">Anatomic site (e.g. Chest) <input id="c-site" maxlength="60" /></label>
-          <label class="field">Source / license note <textarea id="c-source" rows="2" maxlength="1000"></textarea></label>
+          <label class="field">License <select id="c-license"></select></label>
+          <label class="field">Source / citation note <textarea id="c-source" rows="2" maxlength="1000"></textarea></label>
           <button class="btn" type="submit">Add case</button>
           <p class="meta" id="c-msg" role="status"></p>
         </form>

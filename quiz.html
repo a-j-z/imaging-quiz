@@ -18,10 +18,10 @@
         <h1 class="title">Placeholder Quiz Title</h1>
       </div>
       <nav class="nav-pair" aria-label="Question navigation">
-        <button class="nav prev" disabled aria-label="Previous question">
+        <button class="nav prev" id="btn-prev" disabled aria-label="Previous question">
           <svg viewBox="0 0 146 40" width="146" height="40" aria-hidden="true"><polygon points="145.5,0.5 18,0.5 0.5,20 18,39.5 145.5,39.5"/></svg><span>Previous</span>
         </button>
-        <button class="nav next" aria-label="Next question">
+        <button class="nav next" id="btn-next" disabled aria-label="Next question">
           <svg viewBox="0 0 146 40" width="146" height="40" aria-hidden="true"><polygon points="0.5,0.5 128,0.5 145.5,20 128,39.5 0.5,39.5"/></svg><span>Next</span>
         </button>
       </nav>
@@ -42,8 +42,8 @@
 
   <!-- Question -->
   <section class="qbox">
-    <p class="q-line"><span class="q-num">Question 1 of 10.</span> <span class="q-text">Identify the left pulmonary vein.</span></p>
-    <p class="q-help">Click to place your marker, then click Submit to confirm your choice. Controls are explained in <span class="mini-i">i</span> above.</p>
+    <p class="q-line"><span class="q-num" id="q-num">Loading…</span> <span class="q-text" id="q-text"></span></p>
+    <p class="q-help" id="q-help">Click to place your marker, then click Submit to confirm your choice. Controls are explained in <span class="mini-i">i</span> above.</p>
   </section>
 
   <!-- Tools -->
@@ -67,7 +67,7 @@
         <button class="ib wl" aria-label="Custom preset 2">2</button>
         <button class="ib wl" aria-label="Custom preset 3">3</button>
       </div>
-      <button class="submit">Submit</button>
+      <button class="submit" id="submit-btn" disabled>Submit</button>
     </div>
   </section>
 

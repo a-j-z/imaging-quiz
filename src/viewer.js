@@ -38,13 +38,18 @@ export function segmentColor(caseId, n) {
   return [f(0), f(8), f(4)].map((x) => Math.round(x * 255));
 }
 
-export function createViewer(container, { onMessage = () => {} } = {}) {
+export function createViewer(container, { onMessage = () => {}, onMarker = () => {} } = {}) {
   container.innerHTML = MARKUP;
   container.style.setProperty('--col', '62%');
   container.style.setProperty('--row', '50%');
   const $ = (s) => container.querySelector(s);
   const vpEl = (id) => $(`#vp-${id}`);
-  let engine, imageIds = [], volumeId = '', caseId = '', segIds = [], layerValues = [];
+  let engine, imageIds = [], volumeId = '', caseId = '', segIds = [], layerValues = [], segLayers = [];
+  const centerCache = new Map();
+  let initialized = false, wired = false, ready = false, wl = [400, 40];
+  let marker = null, markerEnabled = false, tol = 2.5; // marker = world point; tol = mm from a view's plane
+  const prefetched = new Set();
+  let segGen = 0;  // makes every segmentation load's ids unique
 
   /* ---------- reference lines ---------- */
   const lines = {};
@@ -57,6 +62,29 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
       lines[v][o] = d;
     });
   });
+  const markerEls = {};
+  viewIds.forEach((v) => {
+    const d = document.createElement('div');
+    d.className = 'marker';
+    d.hidden = true;
+    vpEl(v).parentElement.appendChild(d);
+    markerEls[v] = d;
+  });
+  function updateMarkers() {
+    viewIds.forEach((v) => {
+      const el = markerEls[v];
+      if (!marker || !engine) { el.hidden = true; return; }
+      const vp = engine.getViewport(v);
+      const cam = vp.getCamera();
+      const off = Math.abs(marker.reduce((sum, x, i) => sum + (x - cam.focalPoint[i]) * cam.viewPlaneNormal[i], 0));
+      if (off > tol) { el.hidden = true; return; }   // marker only shows on the slice it was placed on
+      const c = vp.worldToCanvas(marker);
+      el.style.left = `${c[0]}px`;
+      el.style.top = `${c[1]}px`;
+      el.hidden = false;
+    });
+  }
+
   function updateRefLines() {
     if (!engine) return;
     viewIds.forEach((v) => {
@@ -71,6 +99,7 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
           : `left:0;top:${Math.round(c0[1])}px;width:100%;height:1px`;
       });
     });
+    updateMarkers();
   }
   let refQueued = false;
   const queueRefLines = () => {
@@ -133,7 +162,8 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
     const el = vpEl(id);
     el.addEventListener('pointerdown', (e) => {
       const mode = currentMode();
-      if (e.button !== 0 || !mode || !engine) return;
+      if (e.button !== 0 || !engine) return;
+      if (!mode) { if (markerEnabled) startMarkerDrag(e, id, el); return; }
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       const vp = engine.getViewport(id);
@@ -169,6 +199,8 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
 
   /* ---------- public API ---------- */
   function setWindowLevel(w, l) {
+    wl = [w, l];
+    if (!ready) return;
     viewIds.forEach((id) => {
       const vp = engine.getViewport(id);
       vp.setProperties({ voiRange: { lower: l - w / 2, upper: l + w / 2 } });
@@ -176,73 +208,107 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
     });
   }
 
-  async function loadCase(dataBase, id) {
-    caseId = id;
-    onMessage('Initializing…');
-    await coreInit();
-    await dicomImageLoaderInit();
-    await toolsInit();
+  /** Free the memory of a case we are leaving (best effort). */
+  function releaseCase(prev) {
+    prev.segIds.forEach((sid) => {
+      viewIds.forEach((id) => {
+        try { segmentation.removeSegmentationRepresentations(id, { segmentationId: sid, type: LABELMAP }); } catch (e) { /* already gone */ }
+      });
+      try { segmentation.removeSegmentation(sid); } catch (e) { /* already gone */ }
+    });
+    try { cache.removeVolumeLoadObject(prev.volumeId); } catch (e) { /* already gone */ }
+    prev.imageIds.forEach((id) => { try { cache.removeImageLoadObject(id); } catch (e) { /* already gone */ } });
+  }
 
+  /** Load a case (CT only; call loadSegmentation next). Can be called again to switch cases. */
+  async function loadCase(dataBase, id) {
+    onMessage('Initializing…');
+    if (!initialized) {
+      await coreInit();
+      await dicomImageLoaderInit();
+      await toolsInit();
+      initialized = true;
+    }
     const res = await fetch(`${dataBase}/${id}/manifest.json`);
     if (!res.ok) throw new Error(`manifest.json: HTTP ${res.status}`);
     const manifest = await res.json();
-    imageIds = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
+    const newIds = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
 
-    engine = new RenderingEngine('engine');
-    VIEWS.forEach((v) => engine.enableElement({
-      viewportId: v.id,
-      element: vpEl(v.id),
-      type: Enums.ViewportType.ORTHOGRAPHIC,
-      defaultOptions: { orientation: v.orientation, background: [0, 0, 0] },
-    }));
-
-    // Scroll: wheel or right-click drag
-    addTool(StackScrollTool);
-    const tg = ToolGroupManager.createToolGroup('mainTools');
-    tg.addTool(StackScrollTool.toolName);
-    viewIds.forEach((v) => tg.addViewport(v, 'engine'));
-    const { MouseBindings } = csToolsEnums;
-    tg.setToolActive(StackScrollTool.toolName, {
-      bindings: [{ mouseButton: MouseBindings.Wheel }, { mouseButton: MouseBindings.Secondary }],
-    });
+    if (!engine) {
+      engine = new RenderingEngine('engine');
+      VIEWS.forEach((v) => engine.enableElement({
+        viewportId: v.id,
+        element: vpEl(v.id),
+        type: Enums.ViewportType.ORTHOGRAPHIC,
+        defaultOptions: { orientation: v.orientation, background: [0, 0, 0] },
+      }));
+      // Scroll: wheel or right-click drag
+      addTool(StackScrollTool);
+      const tg = ToolGroupManager.createToolGroup('mainTools');
+      tg.addTool(StackScrollTool.toolName);
+      viewIds.forEach((v) => tg.addViewport(v, 'engine'));
+      const { MouseBindings } = csToolsEnums;
+      tg.setToolActive(StackScrollTool.toolName, {
+        bindings: [{ mouseButton: MouseBindings.Wheel }, { mouseButton: MouseBindings.Secondary }],
+      });
+    }
 
     // Cache all slices first (volume views need each slice's metadata)
     let n = 0;
-    const queue = [...imageIds];
+    const queue = [...newIds];
     await Promise.all(Array.from({ length: 8 }, async () => {
       while (queue.length) {
         await imageLoader.loadAndCacheImage(queue.shift());
-        onMessage(`Loading slices ${++n} / ${imageIds.length}…`);
+        onMessage(`Loading slices ${++n} / ${newIds.length}…`);
       }
     }));
 
+    const prev = { volumeId, imageIds, segIds };
+    caseId = id; imageIds = newIds; segIds = []; layerValues = []; segLayers = [];
+    centerCache.clear();
+    marker = null; ready = false;
     volumeId = `cornerstoneStreamingImageVolume:${id}`;
     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds });
     volume.load();
     await setVolumesForViewports(engine, [{ volumeId }], viewIds);
-    setWindowLevel(400, 40);
+    if (prev.volumeId && prev.volumeId !== volumeId) {
+      releaseCase(prev);
+      viewIds.forEach((v) => engine.getViewport(v).resetCamera());
+    }
+    ready = true;
+    setWindowLevel(...wl);
 
-    // Shared zoom, independent pan, reference lines
-    let syncing = false;
-    viewIds.forEach((v) => vpEl(v).addEventListener(Enums.Events.CAMERA_MODIFIED, () => {
-      queueRefLines();
-      if (syncing) return;
-      syncing = true;
-      const z = engine.getViewport(v).getZoom();
-      viewIds.filter((o) => o !== v).forEach((o) => {
-        const vp = engine.getViewport(o);
-        if (Math.abs(vp.getZoom() - z) > 1e-3) { vp.setZoom(z); vp.render(); }
+    // A marker shows on a view while that view's slice is within half a voxel of it
+    if (imageIds.length > 1) {
+      const m0 = metaData.get('imagePlaneModule', imageIds[0]);
+      const m1 = metaData.get('imagePlaneModule', imageIds[1]);
+      const gap = Math.hypot(...m1.imagePositionPatient.map((v, i) => v - m0.imagePositionPatient[i]));
+      tol = 0.5 * Math.max(gap, m0.rowPixelSpacing, m0.columnPixelSpacing);
+    }
+
+    if (!wired) {
+      wired = true;
+      // Shared zoom, independent pan, reference lines
+      let syncing = false;
+      viewIds.forEach((v) => vpEl(v).addEventListener(Enums.Events.CAMERA_MODIFIED, () => {
+        queueRefLines();
+        if (syncing) return;
+        syncing = true;
+        const z = engine.getViewport(v).getZoom();
+        viewIds.filter((o) => o !== v).forEach((o) => {
+          const vp = engine.getViewport(o);
+          if (Math.abs(vp.getZoom() - z) > 1e-3) { vp.setZoom(z); vp.render(); }
+        });
+        syncing = false;
+      }));
+      const label = $('#slice-label');
+      vpEl('axial').addEventListener(Enums.Events.CAMERA_MODIFIED, () => {
+        const vp = engine.getViewport('axial');
+        label.textContent = `Slice ${vp.getSliceIndex() + 1} / ${vp.getNumberOfSlices()}`;
       });
-      syncing = false;
-    }));
-
-    const label = $('#slice-label');
-    const updateLabel = () => {
-      const vp = engine.getViewport('axial');
-      label.textContent = `Slice ${vp.getSliceIndex() + 1} / ${vp.getNumberOfSlices()}`;
-    };
-    vpEl('axial').addEventListener(Enums.Events.CAMERA_MODIFIED, updateLabel);
-    updateLabel();
+    }
+    const axial = engine.getViewport('axial');
+    $('#slice-label').textContent = `Slice ${axial.getSliceIndex() + 1} / ${axial.getNumberOfSlices()}`;
 
     engine.renderViewports(viewIds);
     updateRefLines();
@@ -254,7 +320,21 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
    * Overlapping segments arrive as several labelmap "layers"; each layer becomes its own segmentation.
    * Returns { layerCount, sliceCounts } where sliceCounts[segmentNumber] = slices containing that segment.
    */
+  /** Remove the current segmentation (display layers and their label images) from the viewer. */
+  function unloadSegmentation() {
+    segIds.forEach((sid) => {
+      viewIds.forEach((id) => {
+        try { segmentation.removeSegmentationRepresentations(id, { segmentationId: sid, type: LABELMAP }); } catch (e) { /* already gone */ }
+      });
+      try { segmentation.removeSegmentation(sid); } catch (e) { /* already gone */ }
+    });
+    segLayers.forEach((imgs) => imgs.forEach((img) => { try { cache.removeImageLoadObject(img.imageId); } catch (e) { /* already gone */ } }));
+    segIds = []; layerValues = []; segLayers = [];
+    centerCache.clear();
+  }
+
   async function loadSegmentation(segUrl, segments = [], { countSlices = false } = {}) {
+    unloadSegmentation();
     onMessage('Loading segmentation…');
     const buf = await (await fetch(segUrl)).arrayBuffer();
 
@@ -268,8 +348,11 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
     const raw = out.labelMapImages;
     if (!raw) throw new Error(`Unexpected SEG result (keys: ${Object.keys(out).join(', ')})`);
     const layerImgs = Array.isArray(raw[0]) ? raw : [raw];
+    segLayers = layerImgs;
+    centerCache.clear();
 
-    segIds = layerImgs.map((_, k) => `${SEG_ID}-${k}`);
+    const gen = ++segGen;
+    segIds = layerImgs.map((_, k) => `${SEG_ID}-${caseId}-${gen}-${k}`);
     segmentation.addSegmentations(layerImgs.map((imgs, k) => ({
       segmentationId: segIds[k],
       representation: { type: LABELMAP, data: { imageIds: imgs.map((img) => img.imageId) } },
@@ -321,5 +404,145 @@ export function createViewer(container, { onMessage = () => {} } = {}) {
     return chain;
   }
 
-  return { loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
+  /** World position of the center of a segment's bounding box (null if the segment is empty). */
+  function segmentCenter(number) {
+    if (centerCache.has(number)) return centerCache.get(number);
+    let minC = Infinity, maxC = -1, minR = Infinity, maxR = -1, minS = Infinity, maxS = -1;
+    segLayers.forEach((imgs, k) => {
+      if (layerValues[k] && !layerValues[k].has(number)) return;
+      imgs.forEach((img, s) => {
+        const px = img.voxelManager?.getScalarData?.() ?? img.getPixelData?.();
+        if (!px) return;
+        const cols = img.columns;
+        for (let i = 0; i < px.length; i++) {
+          if (px[i] !== number) continue;
+          const r = (i / cols) | 0, c = i - r * cols;
+          if (c < minC) minC = c; if (c > maxC) maxC = c;
+          if (r < minR) minR = r; if (r > maxR) maxR = r;
+          if (s < minS) minS = s; if (s > maxS) maxS = s;
+        }
+      });
+    });
+    if (maxS < 0) return null;
+    // pixel (column c, row r) of slice s -> world position, using that slice's geometry
+    const at = (s, c, r) => {
+      const p = metaData.get('imagePlaneModule', imageIds[s]);
+      return [0, 1, 2].map((i) =>
+        p.imagePositionPatient[i] + c * p.columnPixelSpacing * p.rowCosines[i] + r * p.rowPixelSpacing * p.columnCosines[i]);
+    };
+    const cMid = (minC + maxC) / 2, rMid = (minR + maxR) / 2;
+    const a = at(minS, cMid, rMid), b = at(maxS, cMid, rMid);
+    const center = a.map((v, i) => (v + b[i]) / 2);
+    centerCache.set(number, center);
+    return center;
+  }
+
+  /** Pan all three views so the segment's bounding-box center is at the middle, on its slice. Zoom is unchanged. */
+  function centerOnSegment(number) {
+    const p = segmentCenter(number);
+    if (!p) return false;
+    viewIds.forEach((id) => {
+      const vp = engine.getViewport(id);
+      const cam = vp.getCamera();
+      const d = p.map((v, i) => v - cam.focalPoint[i]);
+      vp.setCamera({ position: cam.position.map((v, i) => v + d[i]), focalPoint: [...p] });
+      vp.render();
+    });
+    return true;
+  }
+
+  /* ---------- marker (the student's answer) ---------- */
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+  function clampToVolume(p) {
+    const b = engine.getViewport('axial').getBounds?.();
+    if (!Array.isArray(b) || b.length < 6 || b.some((x) => !Number.isFinite(x))) return p;
+    return p.map((v, i) => Math.min(Math.max(v, b[2 * i]), b[2 * i + 1]));
+  }
+  // Move views so their slices pass through p. Only the slice changes; pan and zoom are untouched.
+  function slideViewsTo(p, exceptId) {
+    viewIds.filter((o) => o !== exceptId).forEach((o) => {
+      const w = engine.getViewport(o);
+      const cam = w.getCamera();
+      const n = cam.viewPlaneNormal;
+      const dist = dot(sub(p, cam.focalPoint), n);
+      const d = n.map((x) => x * dist);
+      w.setCamera({ position: cam.position.map((v, i) => v + d[i]), focalPoint: cam.focalPoint.map((v, i) => v + d[i]) });
+      w.render();
+    });
+  }
+  function placeMarker(id, canvasPos) {
+    marker = clampToVolume(engine.getViewport(id).canvasToWorld(canvasPos));
+    slideViewsTo(marker, id);   // crosshair behavior: the other two views jump to the marker
+    updateRefLines();
+    onMarker(marker);
+  }
+  function startMarkerDrag(e, id, el) {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    const rect = el.getBoundingClientRect();
+    const put = (ev) => placeMarker(id, [ev.clientX - rect.left, ev.clientY - rect.top]);
+    put(e);
+    const end = () => {
+      el.removeEventListener('pointermove', put);
+      el.removeEventListener('pointerup', end);
+      el.removeEventListener('pointercancel', end);
+    };
+    el.addEventListener('pointermove', put);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+  function setMarkerEnabled(on) { markerEnabled = on; container.dataset.marker = on ? '1' : ''; }
+  function getMarker() { return marker ? [...marker] : null; }
+  function setMarker(p) {
+    marker = p ? [...p] : null;
+    if (marker) slideViewsTo(marker, null);
+    updateRefLines();
+    onMarker(getMarker());
+  }
+  function clearMarker() { setMarker(null); }
+  function resetView() {
+    viewIds.forEach((v) => { const vp = engine.getViewport(v); vp.resetCamera(); vp.render(); });
+    clearMarker();
+  }
+
+  /** Is world point p inside the given segment? Also returns its distance (mm) to the segment's center. */
+  function gradeMarker(number, p) {
+    let best = 0, bestD = Infinity;
+    imageIds.forEach((imgId, s) => {
+      const m = metaData.get('imagePlaneModule', imgId);
+      const d = Math.abs(dot(sub(p, m.imagePositionPatient), cross(m.rowCosines, m.columnCosines)));
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    const m = metaData.get('imagePlaneModule', imageIds[best]);
+    const v = sub(p, m.imagePositionPatient);
+    const c = Math.round(dot(v, m.rowCosines) / m.columnPixelSpacing);
+    const r = Math.round(dot(v, m.columnCosines) / m.rowPixelSpacing);
+    let hit = false;
+    segLayers.forEach((imgs) => {
+      const img = imgs[best];
+      if (!img || c < 0 || r < 0 || c >= img.columns || r >= img.rows) return;
+      const px = img.voxelManager?.getScalarData?.() ?? img.getPixelData?.();
+      if (px && px[r * img.columns + c] === number) hit = true;
+    });
+    const center = segmentCenter(number);
+    return { hit, distance: center ? Math.hypot(...sub(p, center)) : null };
+  }
+
+  /** Quietly download a case in the background so switching to it later is fast. */
+  async function prefetchCase(dataBase, id) {
+    if (prefetched.has(id) || id === caseId) return;
+    prefetched.add(id);
+    try {
+      const manifest = await (await fetch(`${dataBase}/${id}/manifest.json`)).json();
+      const queue = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (queue.length) await imageLoader.loadAndCacheImage(queue.shift()).catch(() => {});
+      }));
+    } catch (err) { console.warn('Prefetch failed for', id, err); }
+  }
+
+  return { unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
 }
