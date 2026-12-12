@@ -18,6 +18,7 @@ export default defineConfig({
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         quiz: fileURLToPath(new URL('./quiz.html', import.meta.url)),
         login: fileURLToPath(new URL('./login.html', import.meta.url)),
+        settings: fileURLToPath(new URL('./settings.html', import.meta.url)),
         admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
       },
     },

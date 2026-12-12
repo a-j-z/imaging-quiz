@@ -34,4 +34,12 @@ $('signup-btn').addEventListener('click', async () => {
   else say('Account created. Check your email for a confirmation link, then log in.');
 });
 
-$('google-btn').addEventListener('click', () => say('Google sign-in is not set up yet.'));
+$('google-btn').addEventListener('click', async () => {
+  if (!supabase) return;
+  say('Opening Google…');
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${location.origin}${import.meta.env.BASE_URL}` }, // back to the home page afterwards
+  });
+  if (error) say(error.message);
+});

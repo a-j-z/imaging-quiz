@@ -2,6 +2,7 @@ import './style.css';
 import { createViewer } from './viewer.js';
 import { initNav } from './session.js';
 import { supabase } from './supabase.js';
+import { loadSettings } from './prefs.js';
 
 const DATA_BASE =
   import.meta.env.VITE_DATA_BASE ||
@@ -23,7 +24,31 @@ const viewer = createViewer($('#viewer'), {
   onMessage: setMsg,
   onMarker: () => updateButtons(),
   onProgress: (n, t) => { sliceProgress = [n, t]; refreshStatus(); },
+  onToolChange: (t) => document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === t)),
 });
+
+// Left-click tool buttons
+document.querySelectorAll('.tool').forEach((btn) => btn.addEventListener('click', () => viewer.setTool(btn.dataset.tool)));
+
+// Instructions panel
+const info = $('#info-dialog');
+$('#info-btn').addEventListener('click', () => info.showModal());
+$('#info-close').addEventListener('click', () => info.close());
+info.addEventListener('click', (e) => { if (e.target === info) info.close(); }); // click outside the panel
+
+// Personal settings: custom window/level presets 1-3 and the starting tool
+function applySettings(s, first) {
+  document.querySelectorAll('[data-custom]').forEach((b) => {
+    const p = s.presets[+b.dataset.custom];
+    b.dataset.w = p.w;
+    b.dataset.l = p.l;
+    b.title = `Custom preset ${+b.dataset.custom + 1}: W ${p.w} / L ${p.l}`;
+    if (b.classList.contains('active')) viewer.setWindowLevel(p.w, p.l);
+  });
+  if (first) viewer.setTool(s.defaultTool);
+}
+loadSettings().then((s) => applySettings(s, true));
+window.addEventListener('focus', () => loadSettings().then((s) => applySettings(s, false))); // back from the settings tab
 
 // Don't leave keyboard focus on a clicked button (Space would re-trigger it)
 document.addEventListener('click', (e) => {

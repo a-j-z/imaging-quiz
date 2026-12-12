@@ -8,6 +8,7 @@ import {
   Enums as csToolsEnums,
 } from '@cornerstonejs/tools';
 import { adaptersSEG } from '@cornerstonejs/adapters';
+import { TOOLS } from './tools.js';
 
 const LABELMAP = csToolsEnums.SegmentationRepresentations.Labelmap;
 const SEG_ID = 'caseSeg';
@@ -27,6 +28,7 @@ const MARKUP = `
     <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
   </button>`;
 
+const HOTKEYS = { KeyM: 'marker', KeyS: 'scroll', KeyP: 'pan', KeyZ: 'zoom' };
 const FULL = Enums.ImageQualityStatus?.FULL_RESOLUTION;
 const isFull = (v) => (FULL !== undefined ? v === FULL : !!v);
 
@@ -83,7 +85,7 @@ export function segmentColor(caseId, n) {
   return [f(0), f(8), f(4)].map((x) => Math.round(x * 255));
 }
 
-export function createViewer(container, { onMessage = () => {}, onMarker = () => {}, onProgress = () => {} } = {}) {
+export function createViewer(container, { onMessage = () => {}, onMarker = () => {}, onProgress = () => {}, onToolChange = () => {} } = {}) {
   container.innerHTML = MARKUP;
   container.style.setProperty('--col', '62%');
   container.style.setProperty('--row', '50%');
@@ -194,22 +196,46 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   container.addEventListener('contextmenu', (e) => e.preventDefault());
 
   /* ---------- Space+drag pan, Z+drag zoom ---------- */
-  const held = new Set();
-  const currentMode = () => (held.has('Space') ? 'pan' : held.has('KeyZ') ? 'zoom' : '');
-  const syncMode = () => (container.dataset.mode = currentMode());
+  // What does a left click do? One tool is selected at a time; holding Space temporarily pans.
+  let tool = 'marker', spaceHeld = false, scrollGroup = null;
+  const effectiveTool = () => (spaceHeld ? 'pan' : tool);
+  function syncTool() {
+    container.dataset.tool = effectiveTool();
+    // The mouse wheel always scrolls; left-drag scrolls only while the Scroll tool is in use
+    scrollGroup?.setToolActive(StackScrollTool.toolName, {
+      bindings: [
+        { mouseButton: csToolsEnums.MouseBindings.Wheel },
+        ...(effectiveTool() === 'scroll' ? [{ mouseButton: csToolsEnums.MouseBindings.Primary }] : []),
+      ],
+    });
+  }
+  function setTool(name) {
+    if (!TOOLS.includes(name)) return;
+    tool = name;
+    syncTool();
+    onToolChange(tool);
+  }
+  syncTool();
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Space' && !e.target.closest('button, input, select, textarea')) e.preventDefault();
-    if ((e.code === 'Space' || e.code === 'KeyZ') && !e.repeat) { held.add(e.code); syncMode(); }
+    if (e.target.closest?.('input, textarea, select')) return;
+    if (e.code === 'Space') {
+      if (!e.target.closest?.('button')) e.preventDefault();
+      if (!e.repeat) { spaceHeld = true; syncTool(); }
+      return;
+    }
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (HOTKEYS[e.code]) setTool(HOTKEYS[e.code]);
   });
-  window.addEventListener('keyup', (e) => { if (held.delete(e.code)) syncMode(); });
-  window.addEventListener('blur', () => { held.clear(); syncMode(); });
+  window.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceHeld = false; syncTool(); } });
+  window.addEventListener('blur', () => { spaceHeld = false; syncTool(); });
 
   viewIds.forEach((id) => {
     const el = vpEl(id);
     el.addEventListener('pointerdown', (e) => {
-      const mode = currentMode();
+      const mode = effectiveTool();
       if (e.button !== 0 || !engine) return;
-      if (!mode) { if (markerEnabled) startMarkerDrag(e, id, el); return; }
+      if (mode === 'scroll') return; // Cornerstone's scroll tool handles this drag
+      if (mode === 'marker') { if (markerEnabled) startMarkerDrag(e, id, el); return; }
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
       const vp = engine.getViewport(id);
@@ -331,10 +357,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       const tg = ToolGroupManager.createToolGroup('mainTools');
       tg.addTool(StackScrollTool.toolName);
       viewIds.forEach((v) => tg.addViewport(v, 'engine'));
-      const { MouseBindings } = csToolsEnums;
-      tg.setToolActive(StackScrollTool.toolName, {
-        bindings: [{ mouseButton: MouseBindings.Wheel }, { mouseButton: MouseBindings.Secondary }],
-      });
+      scrollGroup = tg;
+      syncTool();
     }
 
     if (!progressive) {
@@ -647,5 +671,5 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     } catch (err) { console.warn('Prefetch failed for', id, err); }
   }
 
-  return { unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
+  return { setTool, getTool: () => tool, unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
 }

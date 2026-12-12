@@ -27,15 +27,15 @@
       </nav>
       <div class="hdr-right">
         <a class="link-btn" href="admin.html" data-admin-only hidden>Question Admin</a>
-        <button class="ib light" aria-label="Instructions"><span class="serif-i">i</span></button>
-        <button class="ib light" aria-label="Settings">
+        <button class="ib light" id="info-btn" aria-label="Instructions"><span class="serif-i">i</span></button>
+        <a class="ib light" href="settings.html" target="_blank" rel="noopener" aria-label="Settings (opens in a new tab)" title="Settings (opens in a new tab)">
           <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
             <defs><rect id="tooth" x="10.5" y="2" width="3" height="4"/></defs>
             <use href="#tooth"/><use href="#tooth" transform="rotate(45 12 12)"/><use href="#tooth" transform="rotate(90 12 12)"/><use href="#tooth" transform="rotate(135 12 12)"/>
             <use href="#tooth" transform="rotate(180 12 12)"/><use href="#tooth" transform="rotate(225 12 12)"/><use href="#tooth" transform="rotate(270 12 12)"/><use href="#tooth" transform="rotate(315 12 12)"/>
             <circle class="mask" cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6"/>
           </svg>
-        </button>
+        </a>
       </div>
     </div>
   </header>
@@ -63,9 +63,25 @@
         <button class="ib wl" data-w="80" data-l="40" aria-label="Brain window" title="Brain">
           <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.500C10.500 3 7.500 3.500 6.800 6 5 6.500 4.200 8.500 5 10c-1 1.200-.8 3.200.5 4 .2 2.200 2.500 3.500 4.300 3 .6 1 1.500 1.500 2.200 1.500s1.600-.5 2.200-1.500c1.800.5 4.100-.8 4.300-3 1.300-.8 1.500-2.800.5-4 .8-1.500 0-3.500-1.800-4-.7-2.500-3.700-3-5.200-1.500z"/><path d="M12 4.500v14M8 9.500c1.500 0 2.500 1 2.500 2.500M16 9.500c-1.500 0-2.500 1-2.500 2.500"/></svg>
         </button>
-        <button class="ib wl" aria-label="Custom preset 1">1</button>
-        <button class="ib wl" aria-label="Custom preset 2">2</button>
-        <button class="ib wl" aria-label="Custom preset 3">3</button>
+        <button class="ib wl" data-custom="0" data-w="400" data-l="40" title="Custom preset 1: W 400 / L 40" aria-label="Custom preset 1">1</button>
+        <button class="ib wl" data-custom="1" data-w="400" data-l="40" title="Custom preset 2: W 400 / L 40" aria-label="Custom preset 2">2</button>
+        <button class="ib wl" data-custom="2" data-w="400" data-l="40" title="Custom preset 3: W 400 / L 40" aria-label="Custom preset 3">3</button>
+      </div>
+
+      <span class="wl-label">Left click:</span>
+      <div class="tool-group" role="group" aria-label="What a left click does">
+        <button class="ib tool active" data-tool="marker" title="Place marker (M)" aria-label="Place marker">
+          <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>
+        </button>
+        <button class="ib tool" data-tool="scroll" title="Scroll through slices (S)" aria-label="Scroll through slices">
+          <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l4-4 4 4M8 15l4 4 4-4M12 5v14"/></svg>
+        </button>
+        <button class="ib tool" data-tool="pan" title="Pan (P, or hold Space)" aria-label="Pan">
+          <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
+        </button>
+        <button class="ib tool" data-tool="zoom" title="Zoom (Z)" aria-label="Zoom">
+          <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M8 10.5h5M10.5 8v5"/></svg>
+        </button>
       </div>
       <button class="submit" id="submit-btn" disabled>Submit</button>
     </div>
@@ -76,6 +92,48 @@
 
   <!-- Footer -->
   <footer class="foot"><span id="footer-msg">Starting…</span></footer>
+
+  <!-- Instructions -->
+  <dialog id="info-dialog" class="dlg" aria-labelledby="info-title">
+    <div class="dlg-inner">
+      <div class="dlg-head">
+        <h2 id="info-title">How the quiz works</h2>
+        <button class="ib light" id="info-close" aria-label="Close instructions"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="dlg-body">
+        <h3>Answering</h3>
+        <dl>
+          <dt>Place your marker</dt><dd>With the marker tool selected, click on the structure the question asks for. Click and drag to move the marker. The other two views jump to your marker, so check it in all three.</dd>
+          <dt>Submit</dt><dd>Locks in your answer. It turns on once your marker is placed and the answer data has loaded. Afterward the structure is shown in color and you see whether you were inside it.</dd>
+          <dt>Previous and Next</dt><dd>Move between questions. Answered questions keep your marker and result. Your answers are not saved yet, so leaving or reloading the page starts over.</dd>
+        </dl>
+        <h3>Left-click tools</h3>
+        <dl>
+          <dt>Marker <kbd>M</kbd></dt><dd>Place or move your answer marker.</dd>
+          <dt>Scroll <kbd>S</kbd></dt><dd>Drag up or down to move through slices. The mouse wheel always scrolls too.</dd>
+          <dt>Pan <kbd>P</kbd></dt><dd>Drag to move an image. Holding <kbd>Space</kbd> pans temporarily, whichever tool is selected.</dd>
+          <dt>Zoom <kbd>Z</kbd></dt><dd>Drag up to zoom in and down to zoom out. All three views zoom together.</dd>
+        </dl>
+        <h3>Brightness and contrast</h3>
+        <dl>
+          <dt>Window/level presets</dt><dd>The first four buttons (liver, bone, lungs, brain) are soft tissue, bone, lung and brain windows. Buttons 1, 2 and 3 are your own presets, which you can change in Settings.</dd>
+        </dl>
+        <h3>The three views</h3>
+        <dl>
+          <dt>Cycle button (arrow at the center)</dt><dd>Rotates which view is in which panel.</dd>
+          <dt>Dividing lines</dt><dd>Drag them to resize the panels.</dd>
+          <dt>Blue-gray lines</dt><dd>Show where the other two views cut through the current one. Your marker shows only on the slice you placed it on.</dd>
+          <dt>"Slice N" on a blank view</dt><dd>That slice is still downloading. It appears in a moment.</dd>
+        </dl>
+        <h3>Top bar</h3>
+        <dl>
+          <dt>Home</dt><dd>Back to the start page.</dd>
+          <dt>Settings (gear)</dt><dd>Opens in a new tab so your quiz stays put. Edit presets 1 to 3 and your default left-click tool.</dd>
+          <dt>Footer</dt><dd>Shows loading progress and your running score.</dd>
+        </dl>
+      </div>
+    </div>
+  </dialog>
 
   <script type="module" src="/src/quiz.js"></script>
 </body>
