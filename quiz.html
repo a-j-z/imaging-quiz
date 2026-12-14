@@ -10,6 +10,8 @@
   <style>html{background:#000;color:#d3dad9}</style>
 </head>
 <body>
+  <div class="quiz-split">
+  <div id="quiz-main">
   <!-- Header -->
   <header class="hdr">
     <div class="hdr-row">
@@ -28,14 +30,14 @@
       <div class="hdr-right">
         <a class="link-btn" href="admin.html" data-admin-only hidden>Question Admin</a>
         <button class="ib light" id="info-btn" aria-label="Instructions"><span class="serif-i">i</span></button>
-        <a class="ib light" href="settings.html" target="_blank" rel="noopener" aria-label="Settings (opens in a new tab)" title="Settings (opens in a new tab)">
+        <button class="ib light" id="settings-btn" aria-label="Settings" title="Settings">
           <svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
             <defs><rect id="tooth" x="10.5" y="2" width="3" height="4"/></defs>
             <use href="#tooth"/><use href="#tooth" transform="rotate(45 12 12)"/><use href="#tooth" transform="rotate(90 12 12)"/><use href="#tooth" transform="rotate(135 12 12)"/>
             <use href="#tooth" transform="rotate(180 12 12)"/><use href="#tooth" transform="rotate(225 12 12)"/><use href="#tooth" transform="rotate(270 12 12)"/><use href="#tooth" transform="rotate(315 12 12)"/>
             <circle class="mask" cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6"/>
           </svg>
-        </a>
+        </button>
       </div>
     </div>
   </header>
@@ -92,6 +94,17 @@
 
   <!-- Footer -->
   <footer class="foot"><span id="footer-msg">Starting…</span></footer>
+  </div>
+
+  <!-- Explanation (appears after you submit) -->
+  <aside id="explain" class="explain" hidden aria-label="Explanation">
+    <div class="ex-head"><h2>Explanation</h2></div>
+    <div class="ex-body">
+      <h3 class="ex-title" id="ex-title"></h3>
+      <div class="md" id="ex-content"></div>
+    </div>
+  </aside>
+  </div>
 
   <!-- Instructions -->
   <dialog id="info-dialog" class="dlg" aria-labelledby="info-title">
@@ -128,10 +141,36 @@
         <h3>Top bar</h3>
         <dl>
           <dt>Home</dt><dd>Back to the start page.</dd>
-          <dt>Settings (gear)</dt><dd>Opens in a new tab so your quiz stays put. Edit presets 1 to 3 and your default left-click tool.</dd>
+          <dt>Settings (gear)</dt><dd>Opens a panel where you can edit window/level presets 1 to 3 and choose which left-click tool is selected when the quiz opens. Saving applies the presets right away.</dd>
           <dt>Footer</dt><dd>Shows loading progress and your running score.</dd>
         </dl>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="settings-dialog" class="dlg" aria-labelledby="settings-title">
+    <div class="dlg-inner">
+      <div class="dlg-head">
+        <h2 id="settings-title">Settings</h2>
+        <button class="ib light" id="settings-close" aria-label="Close settings"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <form class="dlg-body stack" id="settings-form" novalidate>
+        <h3>Window/level presets</h3>
+        <p class="hint">These are buttons 1, 2 and 3 on the quiz page. Window is the width of the brightness range and level is its center. The default is the soft tissue window (400 / 40).</p>
+        <div class="preset-row"><span>Preset 1</span><label class="field">Window <input type="number" step="1" data-p="0" data-k="w" /></label><label class="field">Level <input type="number" step="1" data-p="0" data-k="l" /></label></div>
+        <div class="preset-row"><span>Preset 2</span><label class="field">Window <input type="number" step="1" data-p="1" data-k="w" /></label><label class="field">Level <input type="number" step="1" data-p="1" data-k="l" /></label></div>
+        <div class="preset-row"><span>Preset 3</span><label class="field">Window <input type="number" step="1" data-p="2" data-k="w" /></label><label class="field">Level <input type="number" step="1" data-p="2" data-k="l" /></label></div>
+        <h3>Left click</h3>
+        <label class="field">Tool selected when the quiz opens
+          <select id="s-tool"><option value="marker">Place marker</option><option value="scroll">Scroll</option><option value="pan">Pan</option><option value="zoom">Zoom</option></select>
+        </label>
+        <div class="card-actions">
+          <button class="btn" type="submit">Save</button>
+          <button class="btn quiet" type="button" id="s-reset">Reset to defaults</button>
+        </div>
+        <p class="meta" id="s-msg" role="status"></p>
+      </form>
     </div>
   </dialog>
 

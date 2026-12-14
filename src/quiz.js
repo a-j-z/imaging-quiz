@@ -3,6 +3,8 @@ import { createViewer } from './viewer.js';
 import { initNav } from './session.js';
 import { supabase } from './supabase.js';
 import { loadSettings } from './prefs.js';
+import { mountSettingsForm } from './settingsForm.js';
+import { renderMarkdown } from './markdown.js';
 
 const DATA_BASE =
   import.meta.env.VITE_DATA_BASE ||
@@ -48,7 +50,15 @@ function applySettings(s, first) {
   if (first) viewer.setTool(s.defaultTool);
 }
 loadSettings().then((s) => applySettings(s, true));
-window.addEventListener('focus', () => loadSettings().then((s) => applySettings(s, false))); // back from the settings tab
+
+// Settings panel (same behavior as the instructions panel)
+const settingsDlg = $('#settings-dialog');
+const settingsUI = mountSettingsForm($('#settings-form'), {
+  onSaved: (s) => { applySettings(s, false); settingsDlg.close(); },
+});
+$('#settings-btn').addEventListener('click', async () => { settingsDlg.showModal(); await settingsUI.reload(); });
+$('#settings-close').addEventListener('click', () => settingsDlg.close());
+settingsDlg.addEventListener('click', (e) => { if (e.target === settingsDlg) settingsDlg.close(); });
 
 // Don't leave keyboard focus on a clicked button (Space would re-trigger it)
 document.addEventListener('click', (e) => {
@@ -122,20 +132,39 @@ function startSegment(q) {
   return segChain;
 }
 
+/** The right-hand panel: structure name and the written explanation (Markdown). */
+function showExplanation(q, res) {
+  const aside = $('#explain');
+  aside.classList.toggle('correct', res.hit);
+  aside.classList.toggle('wrong', !res.hit);
+  $('#ex-title').textContent = q.answer_label || 'Explanation';
+  const body = $('#ex-content');
+  if (q.explanation && q.explanation.trim()) body.innerHTML = renderMarkdown(q.explanation);
+  else body.textContent = 'No explanation has been written for this question yet.';
+  aside.hidden = false;
+  aside.querySelector('.ex-body').scrollTop = 0;
+}
+
 /** After submitting: show the structure, jump to it, and explain. */
+const GOOD = [76, 181, 150], BAD = [199, 94, 62]; // #4cb596 and #c75e3e
 function reveal(q, res) {
-  viewer.setSegmentVisible(q.segment_number, true);
-  viewer.centerOnSegment(q.segment_number);
+  const box = $('.qbox');
+  box.classList.toggle('correct', res.hit);
+  box.classList.toggle('wrong', !res.hit);
+  viewer.setSegmentVisible(q.segment_number, true, res.hit ? GOOD : BAD);
+  // Correct: stay with the student's marker. Incorrect: show where the structure really is.
+  if (res.hit) viewer.centerOnPoint(res.marker); else viewer.centerOnSegment(q.segment_number);
   const name = q.answer_label || 'the structure';
   const strong = document.createElement('strong');
-  strong.className = res.hit ? 'fb-hit' : 'fb-miss';
-  strong.textContent = res.hit ? 'Correct. ' : 'Not quite. ';
+  strong.className = 'fb-word';
+  strong.textContent = res.hit ? 'Correct.' : 'Incorrect.';
   const detail = res.hit
     ? `You marked ${name}.`
     : `Your marker was ${res.distance != null ? Math.round(res.distance) + ' mm' : 'outside'} from the center of ${name}.`;
   const help = $('#q-help');
   help.textContent = '';
-  help.append(strong, detail + (q.explanation ? ` ${q.explanation}` : ''));
+  help.append(strong, detail);
+  showExplanation(q, res);
 }
 
 async function showQuestion(i) {
@@ -149,6 +178,8 @@ async function showQuestion(i) {
   $('#q-num').textContent = `Question ${i + 1} of ${questions.length}.`;
   $('#q-text').textContent = q.prompt;
   $('#q-help').innerHTML = DEFAULT_HELP;
+  $('.qbox').classList.remove('correct', 'wrong');
+  $('#explain').hidden = true;
   viewer.setMarkerEnabled(false);
   try {
     await segChain;                       // let an in-flight answer-data load finish first

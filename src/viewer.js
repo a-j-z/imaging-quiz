@@ -164,6 +164,9 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     requestAnimationFrame(() => { resizeQueued = false; engine?.resize(true, true); updateRefLines(); });
   }
   window.addEventListener('resize', scheduleResize);
+  // Layout changes (feedback text growing, a side panel opening) resize the viewer without a window
+  // resize. Without this the marker overlay would stay behind while the image re-fits.
+  new ResizeObserver(() => scheduleResize()).observe(container);
   $('.cycle').addEventListener('click', (e) => {
     container.querySelectorAll('.pane').forEach((p) => (p.dataset.slot = (+p.dataset.slot + 1) % 3));
     scheduleResize();
@@ -217,7 +220,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   }
   syncTool();
   window.addEventListener('keydown', (e) => {
-    if (e.target.closest?.('input, textarea, select')) return;
+    if (e.target.closest?.('input, textarea, select') || document.querySelector('dialog[open]')) return;
     if (e.code === 'Space') {
       if (!e.target.closest?.('button')) e.preventDefault();
       if (!e.repeat) { spaceHeld = true; syncTool(); }
@@ -507,7 +510,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   // Show = attach the segment's layer to all three viewports (with its color).
   // Hide = detach it, so no fill or outline can remain. Calls run one after another.
   let chain = Promise.resolve();
-  function setSegmentVisible(number, visible) {
+  function setSegmentVisible(number, visible, color = null) {
+    const rgb = color ?? segmentColor(caseId, number); // an explicit color overrides the stable random one
     chain = chain.then(async () => {
       const remove =
         segmentation.removeSegmentationRepresentations ??
@@ -519,7 +523,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
         if (visible) {
           await Promise.all(viewIds.map((id) => segmentation.addSegmentationRepresentations(id, [spec])));
           viewIds.forEach((id) => {
-            segmentation.config.color.setSegmentIndexColor(id, spec.segmentationId, number, [...segmentColor(caseId, number), 255]);
+            segmentation.config.color.setSegmentIndexColor(id, spec.segmentationId, number, [...rgb, 255]);
             segmentation.config.visibility.setSegmentIndexVisibility(id, spec, number, true);
           });
         } else {
@@ -565,17 +569,19 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   }
 
   /** Pan all three views so the segment's bounding-box center is at the middle, on its slice. Zoom is unchanged. */
-  function centerOnSegment(number) {
-    const p = segmentCenter(number);
-    if (!p) return false;
+  function centerOnPoint(p) {
     viewIds.forEach((id) => {
       const vp = engine.getViewport(id);
       const cam = vp.getCamera();
-      const d = p.map((v, i) => v - cam.focalPoint[i]);
-      vp.setCamera({ position: cam.position.map((v, i) => v + d[i]), focalPoint: [...p] });
+      const d = p.map((x, i) => x - cam.focalPoint[i]);
+      vp.setCamera({ position: cam.position.map((x, i) => x + d[i]), focalPoint: [...p] });
       vp.render();
     });
     return true;
+  }
+  function centerOnSegment(number) {
+    const p = segmentCenter(number);
+    return p ? centerOnPoint(p) : false;
   }
 
   /* ---------- marker (the student's answer) ---------- */
@@ -671,5 +677,5 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     } catch (err) { console.warn('Prefetch failed for', id, err); }
   }
 
-  return { setTool, getTool: () => tool, unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
+  return { centerOnPoint, setTool, getTool: () => tool, unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
 }

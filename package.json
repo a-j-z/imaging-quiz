@@ -24,7 +24,9 @@
     "@cornerstonejs/dicom-image-loader": "^3.33.5",
     "@cornerstonejs/tools": "^3.33.5",
     "@supabase/supabase-js": "^2.120.0",
-    "dicom-parser": "^1.8.21"
+    "dicom-parser": "^1.8.21",
+    "dompurify": "^3.5.1",
+    "marked": "^18.4.1"
   },
   "devDependencies": {
     "@originjs/vite-plugin-commonjs": "^1.0.3",
