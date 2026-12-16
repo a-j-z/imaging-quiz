@@ -210,7 +210,7 @@ a.ib { text-decoration: none; }
 /* ---------- quiz: page split into the quiz (left) and the explanation (right) ---------- */
 .quiz-split { flex: 1; min-height: 0; display: flex; }
 #quiz-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.explain { flex: 0 0 clamp(320px, 30%, 560px); display: flex; flex-direction: column; min-height: 0; background: var(--black); border-left: 1px solid var(--white); }
+.explain { flex: 0 0 clamp(320px, 30%, 560px); display: flex; flex-direction: column; min-height: 0; background: var(--black); border-left: 1px solid var(--foot); }
 .ex-head { padding: 14px 24px; border-bottom: 1px solid var(--foot); }
 .ex-head h2 { margin: 0; font: 700 22px/1.2 var(--serif); color: var(--text-dim); }
 .ex-body { flex: 1; overflow: auto; padding: 18px 24px 28px; }
@@ -231,7 +231,20 @@ a.ib { text-decoration: none; }
 .md pre code { border: 0; padding: 0; }
 .md table { border-collapse: collapse; display: block; overflow: auto; }
 .md th, .md td { border: 1px solid var(--steel); padding: 4px 10px; text-align: left; }
-@media (max-width: 900px) {
+/* the arrow tab on the edge of the explanation */
+.ex-strip { flex: 0 0 20px; display: grid; place-items: center; background: var(--black); border-left: 1px solid var(--white); }
+.ex-toggle { display: grid; place-items: center; width: 16px; height: 56px; padding: 0; background: var(--black); color: var(--white); border: 1px solid var(--white); border-radius: 4px; cursor: pointer; }
+.ex-toggle:hover { color: var(--mist); border-color: var(--mist); }
+.ex-toggle:focus-visible { outline: 1px solid var(--white); outline-offset: 3px; }
+.ex-toggle svg { fill: none; stroke: currentColor; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.ex-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }   /* points left: click to open */
+@media (max-width: 630px) {
   .quiz-split { flex-direction: column; }
-  .explain { flex: 0 0 40%; border-left: 0; border-top: 1px solid var(--white); }
+  .ex-strip { flex: 0 0 22px; border-left: 0; border-top: 1px solid var(--white); }
+  .ex-toggle { width: 56px; height: 16px; }
+  .ex-toggle svg { transform: rotate(90deg); }                           /* points down: click to hide */
+  .ex-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }  /* points up: click to open */
+  .explain { flex: 0 0 40%; border-left: 0; border-top: 1px solid var(--foot); }
 }
+.check { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 14px; cursor: pointer; }
+.check input { accent-color: var(--steel); }

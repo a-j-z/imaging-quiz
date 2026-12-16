@@ -35,8 +35,11 @@
         <ul id="q-existing"></ul>
         <form id="q-form" class="stack" novalidate>
           <label class="field">Segment <select id="q-segment"></select></label>
-          <label class="field">Category <input id="q-category" list="cat-options" maxlength="60" /></label>
-          <datalist id="cat-options"><option>Skeletal</option><option>Neuro</option><option>Vascular</option><option>Soft tissue</option><option>Lymph nodes</option><option>Organs</option></datalist>
+          <label class="field">Specialty <input id="q-specialty" list="spec-options" maxlength="60" placeholder="e.g. Radiation Oncology" /></label>
+          <datalist id="spec-options"></datalist>
+          <label class="field">Anatomical type <input id="q-anatomy" list="anat-options" maxlength="60" placeholder="e.g. Vessel" /></label>
+          <datalist id="anat-options"></datalist>
+          <label class="check"><input type="checkbox" id="q-active" checked /> Active (included in new quizzes)</label>
           <label class="field">Question <textarea id="q-prompt" rows="3" maxlength="500"></textarea></label>
           <label class="field">Structure name (shown after answering) <input id="q-label" maxlength="120" /></label>
           <label class="field">Explanation (Markdown, optional) <textarea id="q-expl" rows="8" maxlength="20000"></textarea></label>

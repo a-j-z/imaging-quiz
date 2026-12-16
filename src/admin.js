@@ -19,6 +19,28 @@ let caseId = null, segments = [], sliceCounts = {}, questions = [];
 let current = null, fileCount = 0;
 let selectedSeg = null, editingId = null;
 const shown = new Set();
+
+// Category lists: sensible starting suggestions plus whatever is already in use (case-insensitive, no duplicates)
+const DEFAULT_SPECIALTIES = ['Radiation Oncology', 'Radiology', 'Orthopedics', 'Gastroenterology'];
+const DEFAULT_ANATOMY = ['Organ', 'Bone', 'Vessel', 'Lymphatics', 'Muscle', 'Nerve'];
+let specialtyList = [], anatomyList = [];
+async function loadCategoryOptions() {
+  const { data } = await supabase.from('questions').select('specialty,anatomy_type');
+  const merge = (defaults, key) => {
+    const seen = new Map();
+    [...defaults, ...(data || []).map((r) => r[key]).filter(Boolean)].forEach((v) => {
+      if (!seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+    });
+    return [...seen.values()].sort();
+  };
+  specialtyList = merge(DEFAULT_SPECIALTIES, 'specialty');
+  anatomyList = merge(DEFAULT_ANATOMY, 'anatomy_type');
+  const fill = (id, list) => { $(id).textContent = ''; list.forEach((v) => $(id).appendChild(new Option(v))); };
+  fill('#spec-options', specialtyList);
+  fill('#anat-options', anatomyList);
+}
+// If the typed value matches an existing category ignoring capitals, use the existing spelling
+const canonical = (value, list) => list.find((v) => v.toLowerCase() === value.toLowerCase()) ?? value;
 const loaded = new Set();          // segments whose (small) file has been loaded into the viewer
 let segmentFiles = {};             // segment number -> file path from the manifest
 let loadChain = Promise.resolve(); // segment loads run one at a time
@@ -96,7 +118,8 @@ function selectSegment(num) {
 const qmsg = (t) => ($('#q-msg').textContent = t);
 function resetForm() {
   editingId = null;
-  ['#q-category', '#q-prompt', '#q-label', '#q-expl'].forEach((id) => ($(id).value = ''));
+  ['#q-specialty', '#q-anatomy', '#q-prompt', '#q-label', '#q-expl'].forEach((id) => ($(id).value = ''));
+  $('#q-active').checked = true;
   $('#q-save').textContent = 'Save question';
 }
 function renderQuestionPanel() {
@@ -114,13 +137,15 @@ function renderQuestionPanel() {
     const li = document.createElement('li');
     li.className = 'q-item';
     const text = document.createElement('span');
-    text.textContent = `[${q.category}] ${q.prompt}`;
+    text.textContent = `[${q.specialty || '?'} / ${q.anatomy_type || '?'}${q.active ? '' : ', inactive'}] ${q.prompt}`;
     const edit = document.createElement('button');
     edit.type = 'button'; edit.className = 'mini'; edit.textContent = 'Edit';
     edit.addEventListener('click', () => {
       editingId = q.id;
       $('#q-segment').value = String(q.segment_number);
-      $('#q-category').value = q.category;
+      $('#q-specialty').value = q.specialty ?? '';
+      $('#q-anatomy').value = q.anatomy_type ?? '';
+      $('#q-active').checked = q.active;
       $('#q-prompt').value = q.prompt;
       $('#q-label').value = q.answer_label ?? '';
       $('#q-expl').value = q.explanation ?? '';
@@ -130,7 +155,7 @@ function renderQuestionPanel() {
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'mini'; del.textContent = 'Delete';
     del.addEventListener('click', async () => {
-      if (!confirm('Delete this question?')) return;
+      if (!confirm('Delete this question permanently?\n\nTo keep it in existing quizzes but stop it appearing in new ones, press Cancel and untick "Active" instead.')) return;
       const { error } = await supabase.from('questions').delete().eq('id', q.id);
       if (error) return qmsg(error.message);
       await loadQuestions();
@@ -153,12 +178,14 @@ $('#q-form').addEventListener('submit', async (e) => {
   const row = {
     case_id: caseId,
     segment_number: +$('#q-segment').value || selectedSeg,
-    category: $('#q-category').value.trim(),
+    specialty: canonical($('#q-specialty').value.trim(), specialtyList),
+    anatomy_type: canonical($('#q-anatomy').value.trim(), anatomyList),
+    active: $('#q-active').checked,
     prompt: $('#q-prompt').value.trim(),
     answer_label: $('#q-label').value.trim() || null,
     explanation: $('#q-expl').value.trim() || null,
   };
-  if (!row.category || !row.prompt) return qmsg('Category and question are required.');
+  if (!row.specialty || !row.anatomy_type || !row.prompt) return qmsg('Specialty, anatomical type and question are required.');
   qmsg('Saving…');
   const { error } = editingId
     ? await supabase.from('questions').update({ ...row, updated_at: new Date().toISOString() }).eq('id', editingId)
@@ -168,6 +195,7 @@ $('#q-form').addEventListener('submit', async (e) => {
   if (!shown.has(selectedSeg)) toggle(selectedSeg, true);
   resetForm();
   await loadQuestions();
+  await loadCategoryOptions();
   qmsg('Saved.');
 });
 
@@ -265,6 +293,7 @@ async function run() {
   }
   sliceCounts = Object.fromEntries(segments.map((s) => [s.number, s.slices ?? (s.file ? 1 : 0)]));
   segmentFiles = Object.fromEntries(segments.filter((s) => s.file).map((s) => [s.number, s.file]));
+  await loadCategoryOptions();
   await loadQuestions();
   setMsg('Ready. Tick a segment to load and show it.');
 }

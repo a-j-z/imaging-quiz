@@ -660,8 +660,35 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
       const px = img.voxelManager?.getScalarData?.() ?? img.getPixelData?.();
       if (px && px[r * img.columns + c] === number) hit = true;
     });
-    const center = segmentCenter(number);
-    return { hit, distance: center ? Math.hypot(...sub(p, center)) : null };
+    return { hit, distance: hit ? 0 : distanceToSegment(number, p) };
+  }
+
+  /** Straight-line distance (mm) from a world point to the nearest voxel of a segment (null if the segment is empty). */
+  function distanceToSegment(number, p) {
+    let best = Infinity;
+    segLayers.forEach((imgs, k) => {
+      if (layerValues[k] && !layerValues[k].has(number)) return;
+      imgs.forEach((img, s) => {
+        const px = img.voxelManager?.getScalarData?.() ?? img.getPixelData?.();
+        if (!px) return;
+        const m = metaData.get('imagePlaneModule', imageIds[s]);
+        const cols = img.columns;
+        const [ox, oy, oz] = m.imagePositionPatient;
+        const rc = m.rowCosines, cc = m.columnCosines;
+        const dc = m.columnPixelSpacing, dr = m.rowPixelSpacing;
+        const rx = p[0] - ox, ry = p[1] - oy, rz = p[2] - oz;   // marker relative to this slice's origin
+        for (let i = 0; i < px.length; i++) {
+          if (px[i] !== number) continue;
+          const r = (i / cols) | 0, c = i - r * cols;
+          const ex = rx - c * dc * rc[0] - r * dr * cc[0];
+          const ey = ry - c * dc * rc[1] - r * dr * cc[1];
+          const ez = rz - c * dc * rc[2] - r * dr * cc[2];
+          const d2 = ex * ex + ey * ey + ez * ez;
+          if (d2 < best) best = d2;
+        }
+      });
+    });
+    return Number.isFinite(best) ? Math.sqrt(best) : null;
   }
 
   /** Quietly download a case in the background so switching to it later is fast. */

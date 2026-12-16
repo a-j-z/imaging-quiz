@@ -132,6 +132,25 @@ function startSegment(q) {
   return segChain;
 }
 
+// Explanation panel: shown after answering; the arrow tab hides/shows it (remembered between visits)
+let explainAvailable = false, explainCollapsed = false;
+try { explainCollapsed = localStorage.getItem('explainCollapsed') === '1'; } catch (e) { /* storage unavailable */ }
+function applyExplainState() {
+  const open = !explainCollapsed;
+  $('#explain').hidden = !(explainAvailable && open);
+  $('#ex-strip').hidden = !explainAvailable;
+  const tab = $('#ex-toggle');
+  const label = open ? 'Hide explanation' : 'Show explanation';
+  tab.setAttribute('aria-expanded', String(open));
+  tab.setAttribute('aria-label', label);
+  tab.title = label;
+}
+$('#ex-toggle').addEventListener('click', () => {
+  explainCollapsed = !explainCollapsed;
+  try { localStorage.setItem('explainCollapsed', explainCollapsed ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+  applyExplainState();
+});
+
 /** The right-hand panel: structure name and the written explanation (Markdown). */
 function showExplanation(q, res) {
   const aside = $('#explain');
@@ -141,12 +160,14 @@ function showExplanation(q, res) {
   const body = $('#ex-content');
   if (q.explanation && q.explanation.trim()) body.innerHTML = renderMarkdown(q.explanation);
   else body.textContent = 'No explanation has been written for this question yet.';
-  aside.hidden = false;
+  explainAvailable = true;
+  applyExplainState();
   aside.querySelector('.ex-body').scrollTop = 0;
 }
 
 /** After submitting: show the structure, jump to it, and explain. */
 const GOOD = [76, 181, 150], BAD = [199, 94, 62]; // #4cb596 and #c75e3e
+const fmtMm = (d) => (d == null ? 'an unknown distance' : d < 10 ? `${d.toFixed(1)} mm` : `${Math.round(d)} mm`);
 function reveal(q, res) {
   const box = $('.qbox');
   box.classList.toggle('correct', res.hit);
@@ -160,7 +181,7 @@ function reveal(q, res) {
   strong.textContent = res.hit ? 'Correct.' : 'Incorrect.';
   const detail = res.hit
     ? `You marked ${name}.`
-    : `Your marker was ${res.distance != null ? Math.round(res.distance) + ' mm' : 'outside'} from the center of ${name}.`;
+    : `Your marker was ${fmtMm(res.distance)} from the nearest edge of ${name}.`;
   const help = $('#q-help');
   help.textContent = '';
   help.append(strong, detail);
@@ -179,7 +200,8 @@ async function showQuestion(i) {
   $('#q-text').textContent = q.prompt;
   $('#q-help').innerHTML = DEFAULT_HELP;
   $('.qbox').classList.remove('correct', 'wrong');
-  $('#explain').hidden = true;
+  explainAvailable = false;
+  applyExplainState();
   viewer.setMarkerEnabled(false);
   try {
     await segChain;                       // let an in-flight answer-data load finish first

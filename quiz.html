@@ -96,6 +96,13 @@
   <footer class="foot"><span id="footer-msg">Starting…</span></footer>
   </div>
 
+  <!-- Tab that hides/shows the explanation -->
+  <div class="ex-strip" id="ex-strip" hidden>
+    <button class="ex-toggle" id="ex-toggle" aria-controls="explain" aria-expanded="true" aria-label="Hide explanation" title="Hide explanation">
+      <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+  </div>
+
   <!-- Explanation (appears after you submit) -->
   <aside id="explain" class="explain" hidden aria-label="Explanation">
     <div class="ex-head"><h2>Explanation</h2></div>
@@ -118,6 +125,7 @@
         <dl>
           <dt>Place your marker</dt><dd>With the marker tool selected, click on the structure the question asks for. Click and drag to move the marker. The other two views jump to your marker, so check it in all three.</dd>
           <dt>Submit</dt><dd>Locks in your answer. It turns on once your marker is placed and the answer data has loaded. Afterward the structure is shown in color and you see whether you were inside it.</dd>
+          <dt>Explanation panel</dt><dd>Appears on the right after you submit. The small arrow tab on its edge hides or shows it, and the page remembers your choice.</dd>
           <dt>Previous and Next</dt><dd>Move between questions. Answered questions keep your marker and result. Your answers are not saved yet, so leaving or reloading the page starts over.</dd>
         </dl>
         <h3>Left-click tools</h3>
