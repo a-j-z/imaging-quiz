@@ -87,7 +87,7 @@ function updateButtons() {
 function scoreText() {
   const done = [...results.values()];
   const right = done.filter((r) => r.hit).length;
-  if (questions.length && done.length === questions.length) return `Quiz complete: ${right} of ${done.length} correct. Go Home and press Start quiz for a new one.`;
+  if (questions.length && done.length === questions.length) return `Quiz complete: ${right} of ${done.length} correct. Open the Dashboard to start a new one.`;
   return `Answered ${done.length} of ${questions.length}, ${right} correct.`;
 }
 
@@ -258,27 +258,10 @@ $('#submit-btn').addEventListener('click', async () => {
   updateButtons();
 });
 
-/** The quiz in the address bar; otherwise the newest unfinished one; otherwise a new one. */
-async function findQuizId() {
-  const fromUrl = new URLSearchParams(location.search).get('quiz');
-  if (fromUrl) return fromUrl;
-  const open = await supabase.from('quizzes').select('id').eq('status', 'in_progress')
-    .order('number', { ascending: false }).limit(1).maybeSingle();
-  if (open.error) throw open.error;
-  let id = open.data?.id;
-  if (!id) {
-    // Temporary until the New quiz panel exists: all specialties and types, up to 40
-    const made = await supabase.rpc('create_quiz');
-    if (made.error) throw made.error;
-    id = made.data;
-  }
-  history.replaceState(null, '', `?quiz=${id}`);
-  return id;
-}
-
 async function run() {
   if (!(await getUser())) return; // initNav sends them to the login page
-  quizId = await findQuizId();
+  quizId = new URLSearchParams(location.search).get('quiz');
+  if (!quizId) return location.replace('dashboard.html');
   const [quiz, rows, saved] = await Promise.all([
     supabase.from('quizzes').select('title').eq('id', quizId).maybeSingle(),
     supabase.from('quiz_questions').select('position, question:questions(*)').eq('quiz_id', quizId).order('position'),

@@ -248,3 +248,16 @@ a.ib { text-decoration: none; }
 }
 .check { display: flex; align-items: center; gap: 8px; color: var(--text-dim); font-size: 14px; cursor: pointer; }
 .check input { accent-color: var(--steel); }
+/* ---------- dashboard ---------- */
+.page.dash { display: block; }
+.dash-inner { max-width: 960px; margin: 0 auto; }
+.table-wrap { overflow-x: auto; }
+.history { width: 100%; border-collapse: collapse; text-align: left; }
+.history th, .history td { padding: 10px 12px; border-bottom: 1px solid var(--foot); }
+.history th { color: var(--text-dim); font-weight: 500; }
+.history a { color: var(--white); }
+.history tbody tr { cursor: pointer; }
+.history tbody tr:hover { background: var(--panel); }
+#new-form fieldset { border: 0; border-bottom: 1px solid var(--foot); margin: 0; padding: 0 0 12px; }
+#new-form legend { font: 700 17px/1.2 var(--serif); color: var(--text-dim); padding: 0; margin-bottom: 8px; }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }

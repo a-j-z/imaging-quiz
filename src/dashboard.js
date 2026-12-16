@@ -1,0 +1,97 @@
+import './style.css';
+import { initNav } from './session.js';
+import { supabase } from './supabase.js';
+
+const $ = (s) => document.querySelector(s);
+const openQuiz = (id) => (location.href = `quiz.html?quiz=${id}`);
+
+async function loadHistory() {
+  const { data, error } = await supabase.from('quizzes')
+    .select('id, number, title, status, question_count, quiz_questions(attempts(correct))')
+    .order('number', { ascending: false });
+  if (error) throw error;
+  $('#dash-msg').textContent = data.length ? '' : 'No quizzes yet. Press New quiz to start one.';
+  $('#history').hidden = !data.length;
+  $('#rows').replaceChildren(...data.map((z) => {
+    const answers = z.quiz_questions.flatMap((q) => [].concat(q.attempts || []));
+    const right = answers.filter((a) => a.correct).length;
+    const done = z.status === 'complete';
+    const link = Object.assign(document.createElement('a'), { href: `quiz.html?quiz=${z.id}`, textContent: z.title });
+    const tr = document.createElement('tr');
+    [z.number, link, done ? 'Complete' : 'In progress', z.question_count, right, answers.length - right,
+      done ? `${((100 * right) / z.question_count).toFixed(1)}%` : ''].forEach((v) => {
+      const td = document.createElement('td');
+      td.append(v instanceof Node ? v : String(v));
+      tr.append(td);
+    });
+    tr.addEventListener('click', (e) => { if (!e.target.closest('a')) openQuiz(z.id); });
+    return tr;
+  }));
+}
+
+// New quiz panel
+const dlg = $('#new-dialog');
+const groups = [['#f-specialty', 'specialty'], ['#f-type', 'anatomy_type']];
+const boxes = (id) => [...document.querySelectorAll(`${id} input`)];
+const syncToggle = (id) => ($(`${id} button`).textContent = boxes(id).every((b) => b.checked) ? 'Deselect all' : 'Select all');
+
+groups.forEach(([id]) => {
+  $(`${id} button`).addEventListener('click', () => {
+    const on = !boxes(id).every((b) => b.checked);
+    boxes(id).forEach((b) => (b.checked = on));
+    syncToggle(id);
+  });
+  $(id).addEventListener('change', () => syncToggle(id));
+});
+
+async function openPanel() {
+  $('#new-msg').textContent = '';
+  $('#create-btn').disabled = true;
+  dlg.showModal();
+  const { data, error } = await supabase.from('questions').select('specialty, anatomy_type')
+    .eq('active', true).eq('question_type', 'mark_inside_mask');
+  if (error) return ($('#new-msg').textContent = error.message);
+  groups.forEach(([id, column]) => {
+    const values = [...new Set(data.map((q) => q[column]).filter(Boolean))].sort();
+    $(`${id} .checks`).replaceChildren(...values.map((v) => {
+      const label = document.createElement('label');
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: v, checked: true });
+      label.append(box, ` ${v}`);
+      return label;
+    }));
+    syncToggle(id);
+  });
+  $('#create-btn').disabled = false;
+}
+$('#new-btn').addEventListener('click', openPanel);
+$('#new-close').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+$('#new-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const say = (t) => ($('#new-msg').textContent = t);
+  // null means "everything", which also keeps questions that have no tag
+  const [specialties, types] = groups.map(([id]) => {
+    const all = boxes(id), picked = all.filter((b) => b.checked).map((b) => b.value);
+    return picked.length === all.length ? null : picked;
+  });
+  const count = Number($('#count').value);
+  if (specialties?.length === 0 || types?.length === 0) return say('Select at least one specialty and one anatomical type.');
+  if (!Number.isInteger(count) || count < 5 || count > 40) return say('Enter a whole number from 5 to 40.');
+  $('#create-btn').disabled = true;
+  say('Creating your quiz…');
+  const { data, error } = await supabase.rpc('create_quiz', {
+    p_specialties: specialties, p_anatomy_types: types,
+    p_mode: new FormData(e.target).get('mode'), p_count: count,
+  });
+  if (error) { $('#create-btn').disabled = false; return say(error.message); }
+  openQuiz(data);
+});
+
+// Coming back with the browser's Back button: refresh the table
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
+initNav().then((user) => {
+  if (!user) return location.replace('login.html');
+  return loadHistory();
+}).catch((err) => { console.error(err); $('#dash-msg').textContent = `Could not load your quizzes: ${err.message}`; });

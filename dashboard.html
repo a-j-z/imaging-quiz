@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500&family=Newsreader:opsz,wght@6..72,700&display=swap" rel="stylesheet" />
+  <style>html{background:#000;color:#d3dad9}</style>
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-row">
+      <div class="hdr-left">
+        <a class="ib light" href="./" aria-label="Back to home" title="Home"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
+        <h1 class="title">Dashboard</h1>
+      </div>
+      <span></span>
+      <div class="hdr-right"><a class="link-btn" href="admin.html" data-admin-only hidden>Question Admin</a></div>
+    </div>
+  </header>
+  <main class="page dash">
+    <div class="dash-inner">
+      <button class="btn" id="new-btn">New quiz</button>
+      <p id="dash-msg" role="status">Loading your quizzes…</p>
+      <div class="table-wrap" id="history" hidden>
+        <table class="history">
+          <thead><tr><th>Quiz</th><th>Title</th><th>Status</th><th>Questions</th><th>Correct</th><th>Incorrect</th><th>Score</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+  <dialog id="new-dialog" class="dlg" aria-labelledby="new-title">
+    <div class="dlg-inner">
+      <div class="dlg-head">
+        <h2 id="new-title">New quiz</h2>
+        <button class="link-btn" type="button" id="new-close">Close</button>
+      </div>
+      <form class="dlg-body stack" id="new-form" novalidate>
+        <fieldset id="f-specialty"><legend>Specialty</legend><button class="link-btn" type="button"></button><div class="checks"></div></fieldset>
+        <fieldset id="f-type"><legend>Anatomical type</legend><button class="link-btn" type="button"></button><div class="checks"></div></fieldset>
+        <fieldset><legend>Questions to include</legend><div class="checks">
+          <label><input type="radio" name="mode" value="unseen" /> Unseen only</label>
+          <label><input type="radio" name="mode" value="unseen_incorrect" /> Unseen and incorrect</label>
+          <label><input type="radio" name="mode" value="any" checked /> Any</label>
+        </div></fieldset>
+        <label class="field">Number of questions (5 to 40)<input type="number" id="count" min="5" max="40" step="1" value="10" /></label>
+        <p class="hint">If fewer questions match than you ask for, you get all that match (at least 5).</p>
+        <button class="btn" type="submit" id="create-btn">Create quiz</button>
+        <p class="meta" id="new-msg" role="status"></p>
+      </form>
+    </div>
+  </dialog>
+  <script type="module" src="/src/dashboard.js"></script>
+</body>
+</html>
