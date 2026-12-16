@@ -77,6 +77,7 @@ document.querySelectorAll('.wl[data-w]').forEach((btn) =>
 );
 
 function updateButtons() {
+  $('#results-btn').hidden = !isComplete();
   const q = questions[index];
   $('#btn-prev').disabled = busy || saving || index <= 0;
   $('#btn-next').disabled = busy || saving || index >= questions.length - 1;
@@ -87,7 +88,7 @@ function updateButtons() {
 function scoreText() {
   const done = [...results.values()];
   const right = done.filter((r) => r.hit).length;
-  if (questions.length && done.length === questions.length) return `Quiz complete: ${right} of ${done.length} correct. Open the Dashboard to start a new one.`;
+  if (questions.length && done.length === questions.length) return `Quiz complete: ${right} of ${done.length} correct.`;
   return `Answered ${done.length} of ${questions.length}, ${right} correct.`;
 }
 
@@ -104,7 +105,39 @@ async function loadCaseFor(caseId) {
   loadedCaseId = null;
   ({ manifest } = await viewer.loadCase(DATA_BASE, caseId));
   loadedCaseId = caseId;
+  showCredit(caseId);
 }
+
+/** Dataset attribution for the case on screen (edited on the admin page). */
+async function showCredit(caseId) {
+  $('#credit-text').textContent = 'Loading…';
+  const { data, error } = await supabase.from('cases').select('license, source_note').eq('id', caseId).maybeSingle();
+  if (loadedCaseId !== caseId) return;
+  const text = error ? 'Could not load the image credit.'
+    : [data?.source_note, data?.license && `License: ${data.license}`].filter(Boolean).join('\n\n') || 'No credit has been entered for this case.';
+  // Odd-numbered pieces of the split are web addresses: make them links
+  $('#credit-text').replaceChildren(...text.split(/(https?:\/\/[^\s)\]]+[^\s)\].,;])/).map((s, i) =>
+    i % 2 ? Object.assign(document.createElement('a'), { href: s, textContent: s, target: '_blank', rel: 'noopener' }) : s));
+}
+$('#credit-btn').addEventListener('click', () => $('#credit-dialog').showModal());
+
+// Finished-quiz summary
+const isComplete = () => questions.length > 0 && results.size === questions.length;
+function openResults() {
+  const right = [...results.values()].filter((r) => r.hit).length;
+  $('#res-score').textContent = `${right} of ${questions.length} correct (${((100 * right) / questions.length).toFixed(1)}%)`;
+  $('#res-list').replaceChildren(...questions.map((q, i) => {
+    const hit = results.get(q.id).hit;
+    const b = Object.assign(document.createElement('button'), {
+      type: 'button', className: `res-row ${hit ? 'good' : 'bad'}`,
+      textContent: `${i + 1}. ${hit ? 'Correct' : 'Incorrect'}: ${q.prompt}`,
+    });
+    b.addEventListener('click', () => { $('#results-dialog').close(); showQuestion(i); });
+    return b;
+  }));
+  $('#results-dialog').showModal();
+}
+$('#results-btn').addEventListener('click', openResults);
 
 /** Load only this question's segment, in the background. Resolves when it is ready for grading. */
 function startSegment(q) {
@@ -274,6 +307,7 @@ async function run() {
   questions = rows.data.map((r) => r.question);
   saved.data.forEach((a) => results.set(a.question_id, { marker: a.marker, hit: a.correct, distance: a.distance_mm }));
   await showQuestion(Math.max(0, questions.findIndex((q) => !results.has(q.id))));
+  if (isComplete()) openResults();
 }
 run().catch((err) => {
   console.error(err);

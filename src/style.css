@@ -274,3 +274,25 @@ a.ib { text-decoration: none; }
 .bar-col { flex: 0 0 76px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14px; text-align: center; }
 .bar { width: 40px; height: 180px; display: flex; flex-direction: column-reverse; }
 .bar-name { color: var(--text-dim); overflow-wrap: anywhere; }
+
+/* ---------- finished quiz, image credit, narrow screens ---------- */
+#quiz-main .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.foot-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.foot .link-btn { font-size: 13px; padding: 3px 10px; }
+#credit-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+#credit-text a { color: var(--white); }
+.res-row { display: block; width: 100%; text-align: left; padding: 9px 0; background: none; border: 0; border-bottom: 1px solid var(--foot); }
+.res-row.good { color: var(--good); }
+.res-row.bad { color: var(--bad); }
+
+@media (max-width: 900px) {
+  .hdr-row { display: flex; flex-wrap: wrap; justify-content: space-between; height: auto; min-height: 68px; gap: 10px; padding: 10px 0; }
+  .hdr-right { flex-wrap: wrap; gap: 8px; }
+  .nav-pair { order: 3; width: 100%; justify-content: center; gap: 16px; }
+  .tools-row { flex-wrap: wrap; height: auto; gap: 8px; }
+}
+@media (max-width: 630px) {
+  #quiz-main { overflow: auto; }
+  #quiz-main #viewer { flex: 1 0 360px; }
+  .history th, .history td { padding: 8px 6px; font-size: 14px; }
+}

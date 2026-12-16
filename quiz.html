@@ -94,7 +94,8 @@
   <main id="viewer"></main>
 
   <!-- Footer -->
-  <footer class="foot"><span id="footer-msg">Starting…</span></footer>
+  <footer class="foot"><span id="footer-msg">Starting…</span>
+    <span class="foot-actions"><button class="link-btn" id="results-btn" hidden>View results</button><button class="link-btn" id="credit-btn">Image credit</button></span></footer>
   </div>
 
   <!-- Tab that hides/shows the explanation -->
@@ -154,6 +155,20 @@
           <dt>Footer</dt><dd>Shows loading progress and your running score.</dd>
         </dl>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="results-dialog" class="dlg" aria-label="Quiz complete">
+    <div class="dlg-inner">
+      <div class="dlg-head"><h2>Quiz complete</h2><form method="dialog"><button class="link-btn">Close</button></form></div>
+      <div class="dlg-body"><p id="res-score"></p><div id="res-list"></div><p><a class="link-btn" href="dashboard.html">Back to Dashboard</a></p></div>
+    </div>
+  </dialog>
+
+  <dialog id="credit-dialog" class="dlg" aria-label="Image credit">
+    <div class="dlg-inner">
+      <div class="dlg-head"><h2>Image credit</h2><form method="dialog"><button class="link-btn">Close</button></form></div>
+      <div class="dlg-body"><p id="credit-text"></p></div>
     </div>
   </dialog>
 

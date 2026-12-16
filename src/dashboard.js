@@ -37,7 +37,7 @@ async function loadStats() {
   ]);
   if (questions.error || latest.error) throw questions.error || latest.error;
   const active = new Set(questions.data.map((q) => q.id));
-  if (!active.size) return;
+  if (!active.size) return ($('#stats-msg').textContent = 'No questions are available yet.');
   const answered = latest.data.filter((a) => active.has(a.question_id));
   const right = answered.filter((a) => a.correct).length;
   const parts = [['Correct', right, 'good'], ['Incorrect', answered.length - right, 'bad'], ['Unattempted', active.size - answered.length, 'steel']];
@@ -86,6 +86,7 @@ function drawBars(questions, results, column) {
   $('#bars').replaceChildren(...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, g]) => {
     const tried = g.right + g.wrong;
     const col = el('bar-col'), bar = el('bar');
+    col.title = name;
     bar.title = `${name}: ${g.right} correct, ${g.wrong} incorrect, ${g.none} unattempted`;
     bar.setAttribute('role', 'img');
     bar.setAttribute('aria-label', bar.title);
@@ -94,7 +95,7 @@ function drawBars(questions, results, column) {
       part.style.cssText = `flex: ${n} 0 0; background: var(--${color})`;
       bar.append(part);
     }
-    col.append(el('bar-score', tried ? `${((100 * g.right) / tried).toFixed(1)}%` : '–'), bar, el('bar-name', name));
+    col.append(el('bar-score', tried ? `${((100 * g.right) / tried).toFixed(1)}%` : '–'), bar, el('bar-name', name.slice(0, 6)));
     return col;
   }));
 }
@@ -131,6 +132,7 @@ async function openPanel() {
     }));
     syncToggle(id);
   });
+  if (!data.length) return ($('#new-msg').textContent = 'No questions are available yet.');
   $('#create-btn').disabled = false;
 }
 $('#new-btn').addEventListener('click', openPanel);
