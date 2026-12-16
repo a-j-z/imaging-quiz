@@ -32,7 +32,7 @@ async function loadHistory() {
 // Ring chart: each active question's most recent answer, from completed quizzes only
 async function loadStats() {
   const [questions, latest] = await Promise.all([
-    supabase.from('questions').select('id').eq('active', true).eq('question_type', 'mark_inside_mask'),
+    supabase.from('questions').select('id, specialty, anatomy_type').eq('active', true).eq('question_type', 'mark_inside_mask'),
     supabase.from('latest_attempts').select('question_id, correct'),
   ]);
   if (questions.error || latest.error) throw questions.error || latest.error;
@@ -60,6 +60,43 @@ async function loadStats() {
     </svg>
     <figcaption>${parts.map(([name, n, color]) => `<span><i style="background:var(--${color})"></i>${name} ${n}</span>`).join('')}</figcaption>`;
   $('#ring').hidden = false;
+
+  const results = new Map(latest.data.map((a) => [a.question_id, a.correct]));
+  const tabs = [...document.querySelectorAll('[data-column]')];
+  const show = (column) => {
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.column === column)));
+    drawBars(questions.data, results, column);
+  };
+  tabs.forEach((t) => (t.onclick = () => show(t.dataset.column)));
+  show('specialty');
+  $('#bar-box').hidden = false;
+}
+
+// One full-height bar per category: red (bottom), green, blue-gray (top)
+function drawBars(questions, results, column) {
+  const groups = new Map();
+  for (const q of questions) {
+    const name = q[column] || 'Untagged';
+    const g = groups.get(name) || { wrong: 0, right: 0, none: 0 };
+    const r = results.get(q.id);
+    g[r === undefined ? 'none' : r ? 'right' : 'wrong'] += 1;
+    groups.set(name, g);
+  }
+  const el = (className, text = '') => Object.assign(document.createElement('div'), { className, textContent: text });
+  $('#bars').replaceChildren(...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, g]) => {
+    const tried = g.right + g.wrong;
+    const col = el('bar-col'), bar = el('bar');
+    bar.title = `${name}: ${g.right} correct, ${g.wrong} incorrect, ${g.none} unattempted`;
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', bar.title);
+    for (const [n, color] of [[g.wrong, 'bad'], [g.right, 'good'], [g.none, 'steel']]) {
+      const part = el('');
+      part.style.cssText = `flex: ${n} 0 0; background: var(--${color})`;
+      bar.append(part);
+    }
+    col.append(el('bar-score', tried ? `${((100 * g.right) / tried).toFixed(1)}%` : '–'), bar, el('bar-name', name));
+    return col;
+  }));
 }
 
 // New quiz panel

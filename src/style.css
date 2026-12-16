@@ -267,3 +267,10 @@ a.ib { text-decoration: none; }
 .ring-sub { fill: var(--text-dim); font: 2.6px var(--sans); text-anchor: middle; }
 .ring-box figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 14px; }
 .ring-box figcaption i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.bar-box { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 14px; }
+.bar-toggle { display: flex; justify-content: flex-end; gap: 8px; }
+.bar-toggle [aria-pressed="true"] { background: var(--mist); color: var(--black); }
+.bars { display: flex; align-items: flex-start; gap: 18px; overflow-x: auto; }
+.bar-col { flex: 0 0 76px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 14px; text-align: center; }
+.bar { width: 40px; height: 180px; display: flex; flex-direction: column-reverse; }
+.bar-name { color: var(--text-dim); overflow-wrap: anywhere; }
