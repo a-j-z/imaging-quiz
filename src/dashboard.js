@@ -29,6 +29,39 @@ async function loadHistory() {
   }));
 }
 
+// Ring chart: each active question's most recent answer, from completed quizzes only
+async function loadStats() {
+  const [questions, latest] = await Promise.all([
+    supabase.from('questions').select('id').eq('active', true).eq('question_type', 'mark_inside_mask'),
+    supabase.from('latest_attempts').select('question_id, correct'),
+  ]);
+  if (questions.error || latest.error) throw questions.error || latest.error;
+  const active = new Set(questions.data.map((q) => q.id));
+  if (!active.size) return;
+  const answered = latest.data.filter((a) => active.has(a.question_id));
+  const right = answered.filter((a) => a.correct).length;
+  const parts = [['Correct', right, 'good'], ['Incorrect', answered.length - right, 'bad'], ['Unattempted', active.size - answered.length, 'steel']];
+  const score = answered.length ? `${((100 * right) / answered.length).toFixed(1)}%` : '–';
+
+  // Radius 15.9155 gives a circumference of 100, so each arc length is its percentage
+  let start = 0;
+  const arcs = parts.map(([, n, color]) => {
+    const len = (100 * n) / active.size;
+    const arc = len ? `<circle cx="21" cy="21" r="15.9155" stroke="var(--${color})" stroke-dasharray="${len} ${100 - len}" stroke-dashoffset="${25 - start}"/>` : '';
+    start += len;
+    return arc;
+  }).join('');
+  const summary = parts.map(([name, n]) => `${name}: ${n}`).join(', ');
+  $('#ring').innerHTML = `
+    <svg width="220" height="220" viewBox="0 0 42 42" role="img" aria-label="${score} correct of attempted. ${summary}">
+      <g fill="none" stroke-width="4">${arcs}</g>
+      <text class="ring-score" x="21" y="21.5">${score}</text>
+      <text class="ring-sub" x="21" y="26">${answered.length ? 'correct' : 'no finished quizzes'}</text>
+    </svg>
+    <figcaption>${parts.map(([name, n, color]) => `<span><i style="background:var(--${color})"></i>${name} ${n}</span>`).join('')}</figcaption>`;
+  $('#ring').hidden = false;
+}
+
 // New quiz panel
 const dlg = $('#new-dialog');
 const groups = [['#f-specialty', 'specialty'], ['#f-type', 'anatomy_type']];
@@ -93,5 +126,6 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload();
 
 initNav().then((user) => {
   if (!user) return location.replace('login.html');
+  loadStats().catch((err) => { console.error(err); $('#stats-msg').textContent = `Could not load your statistics: ${err.message}`; });
   return loadHistory();
 }).catch((err) => { console.error(err); $('#dash-msg').textContent = `Could not load your quizzes: ${err.message}`; });

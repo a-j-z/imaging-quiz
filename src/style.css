@@ -261,3 +261,9 @@ a.ib { text-decoration: none; }
 #new-form fieldset { border: 0; border-bottom: 1px solid var(--foot); margin: 0; padding: 0 0 12px; }
 #new-form legend { font: 700 17px/1.2 var(--serif); color: var(--text-dim); padding: 0; margin-bottom: 8px; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
+.charts { display: flex; flex-wrap: wrap; gap: 32px; margin-bottom: 24px; }
+.ring-box { margin: 0; width: 260px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.ring-score { fill: var(--white); font: 700 7px var(--serif); text-anchor: middle; }
+.ring-sub { fill: var(--text-dim); font: 2.6px var(--sans); text-anchor: middle; }
+.ring-box figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 14px; }
+.ring-box figcaption i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
