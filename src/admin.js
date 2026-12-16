@@ -157,7 +157,7 @@ function renderQuestionPanel() {
     del.addEventListener('click', async () => {
       if (!confirm('Delete this question permanently?\n\nTo keep it in existing quizzes but stop it appearing in new ones, press Cancel and untick "Active" instead.')) return;
       const { error } = await supabase.from('questions').delete().eq('id', q.id);
-      if (error) return qmsg(error.message);
+      if (error) return qmsg(error.code === '23503' ? 'This is used in a saved quiz, so it cannot be deleted. Untick Active to keep it out of new quizzes.' : error.message);
       await loadQuestions();
     });
     li.append(text, edit, del);
@@ -255,7 +255,7 @@ $('#e-delete').addEventListener('click', async () => {
   const typed = prompt(`This deletes case "${caseId}" and its ${questions.length} question(s). The scan files in R2 are NOT deleted.\n\nType the folder name to confirm:`);
   if (typed !== caseId) return;
   const { error } = await supabase.from('cases').delete().eq('id', caseId);
-  if (error) return ($('#e-msg').textContent = error.message);
+  if (error) return ($('#e-msg').textContent = error.code === '23503' ? 'This is used in a saved quiz, so it cannot be deleted. Untick Active to keep it out of new quizzes.' : error.message);
   location.search = '';
 });
 

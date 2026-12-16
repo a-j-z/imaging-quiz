@@ -1,6 +1,6 @@
 import './style.css';
 import { createViewer } from './viewer.js';
-import { initNav } from './session.js';
+import { initNav, getUser } from './session.js';
 import { supabase } from './supabase.js';
 import { loadSettings } from './prefs.js';
 import { mountSettingsForm } from './settingsForm.js';
@@ -21,6 +21,7 @@ let questions = [], index = 0, loadedCaseId = null, manifest = null, busy = true
 let currentSegKey = null, segReady = false, segChain = Promise.resolve();
 let sliceProgress = [0, 0];
 const results = new Map(); // question id -> { marker, hit, distance }
+let quizId = null, saving = false, shownAt = 0;
 
 const viewer = createViewer($('#viewer'), {
   onMessage: setMsg,
@@ -75,25 +76,19 @@ document.querySelectorAll('.wl[data-w]').forEach((btn) =>
   })
 );
 
-function shuffle(a) {
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 function updateButtons() {
   const q = questions[index];
-  $('#btn-prev').disabled = busy || index <= 0;
-  $('#btn-next').disabled = busy || index >= questions.length - 1;
+  $('#btn-prev').disabled = busy || saving || index <= 0;
+  $('#btn-next').disabled = busy || saving || index >= questions.length - 1;
   // Submit needs a marker AND the answer data (the segmentation) to be loaded
-  $('#submit-btn').disabled = busy || !q || results.has(q.id) || !viewer.getMarker() || !segReady;
+  $('#submit-btn').disabled = busy || saving || !q || results.has(q.id) || !viewer.getMarker() || !segReady;
 }
 
 function scoreText() {
   const done = [...results.values()];
-  return `Answered ${done.length} of ${questions.length}, ${done.filter((r) => r.hit).length} correct.`;
+  const right = done.filter((r) => r.hit).length;
+  if (questions.length && done.length === questions.length) return `Quiz complete: ${right} of ${done.length} correct. Go Home and press Start quiz for a new one.`;
+  return `Answered ${done.length} of ${questions.length}, ${right} correct.`;
 }
 
 /** One footer line that combines what is still loading, or the score once everything is ready. */
@@ -215,6 +210,7 @@ async function showQuestion(i) {
 
     // The CT is ready: let the student look around and place a marker right away.
     busy = false;
+    shownAt = performance.now();
     const ready = startSegment(q);
     refreshStatus();
     updateButtons();
@@ -234,28 +230,71 @@ async function showQuestion(i) {
 
 $('#btn-prev').addEventListener('click', () => showQuestion(index - 1));
 $('#btn-next').addEventListener('click', () => showQuestion(index + 1));
-$('#submit-btn').addEventListener('click', () => {
+$('#submit-btn').addEventListener('click', async () => {
   const q = questions[index];
   const marker = viewer.getMarker();
-  if (!q || !marker || !segReady || results.has(q.id)) return;
+  if (saving || !q || !marker || !segReady || results.has(q.id)) return;
   const res = { marker, ...viewer.gradeMarker(q.segment_number, marker) };
-  results.set(q.id, res);
+  // Save first, so a result is only shown once it is recorded
+  saving = true;
   viewer.setMarkerEnabled(false);
+  updateButtons();
+  setMsg('Saving your answer…');
+  const { error } = await supabase.from('attempts').insert({
+    quiz_id: quizId, position: index, question_id: q.id, correct: res.hit, marker,
+    distance_mm: Number.isFinite(res.distance) ? res.distance : null,
+    time_ms: Math.round(performance.now() - shownAt),
+  });
+  saving = false;
+  if (error?.code === '23505') return location.reload(); // already answered in another tab
+  if (error) {
+    viewer.setMarkerEnabled(true);
+    updateButtons();
+    return setMsg(`Your answer was not saved (${error.message}). Press Submit to try again.`);
+  }
+  results.set(q.id, res);
   reveal(q, res);
   setMsg(scoreText());
   updateButtons();
 });
 
-async function run() {
-  const { data, error } = await supabase.from('questions').select('*').eq('question_type', 'mark_inside_mask');
-  if (error) throw error;
-  questions = shuffle(data);
-  if (!questions.length) {
-    $('#q-num').textContent = 'No questions yet.';
-    $('#q-help').textContent = 'Questions are added from the admin page.';
-    setMsg('');
-    return;
+/** The quiz in the address bar; otherwise the newest unfinished one; otherwise a new one. */
+async function findQuizId() {
+  const fromUrl = new URLSearchParams(location.search).get('quiz');
+  if (fromUrl) return fromUrl;
+  const open = await supabase.from('quizzes').select('id').eq('status', 'in_progress')
+    .order('number', { ascending: false }).limit(1).maybeSingle();
+  if (open.error) throw open.error;
+  let id = open.data?.id;
+  if (!id) {
+    // Temporary until the New quiz panel exists: all specialties and types, up to 40
+    const made = await supabase.rpc('create_quiz');
+    if (made.error) throw made.error;
+    id = made.data;
   }
-  await showQuestion(0);
+  history.replaceState(null, '', `?quiz=${id}`);
+  return id;
 }
-run().catch((err) => { console.error(err); setMsg(`Error: ${err.message} (see browser console)`); });
+
+async function run() {
+  if (!(await getUser())) return; // initNav sends them to the login page
+  quizId = await findQuizId();
+  const [quiz, rows, saved] = await Promise.all([
+    supabase.from('quizzes').select('title').eq('id', quizId).maybeSingle(),
+    supabase.from('quiz_questions').select('position, question:questions(*)').eq('quiz_id', quizId).order('position'),
+    supabase.from('attempts').select('question_id, correct, marker, distance_mm').eq('quiz_id', quizId),
+  ]);
+  const failed = quiz.error || rows.error || saved.error;
+  if (failed) throw failed;
+  if (!quiz.data) throw new Error('Quiz not found.');
+  $('.title').textContent = quiz.data.title;
+  questions = rows.data.map((r) => r.question);
+  saved.data.forEach((a) => results.set(a.question_id, { marker: a.marker, hit: a.correct, distance: a.distance_mm }));
+  await showQuestion(Math.max(0, questions.findIndex((q) => !results.has(q.id))));
+}
+run().catch((err) => {
+  console.error(err);
+  $('#q-num').textContent = 'Could not open the quiz.';
+  $('#q-help').textContent = err.message;
+  setMsg('');
+});
