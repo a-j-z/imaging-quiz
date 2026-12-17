@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Rad Onc Imaging Quiz</title>
+  <title>Imaging Quiz</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500&family=Newsreader:opsz,wght@6..72,700&display=swap" rel="stylesheet" />
@@ -16,7 +16,8 @@
   <header class="hdr">
     <div class="hdr-row">
       <div class="hdr-left">
-        <a class="ib light" href="./" aria-label="Back to home" title="Home"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
+        <button class="ib light menu-btn" id="menu-btn" aria-label="Menu" aria-controls="menu" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <a class="ib light home-ib" href="./" aria-label="Back to home" title="Home"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-6h4v6"/></svg></a>
         <h1 class="title">Quiz</h1>
       </div>
       <nav class="nav-pair" aria-label="Question navigation">
@@ -27,7 +28,8 @@
           <svg viewBox="0 0 146 40" width="146" height="40" aria-hidden="true"><polygon points="0.5,0.5 128,0.5 145.5,20 128,39.5 0.5,39.5"/></svg><span>Next</span>
         </button>
       </nav>
-      <div class="hdr-right">
+      <div class="hdr-right" id="menu">
+        <a class="link-btn menu-only" href="./">Home</a>
         <a class="link-btn" href="dashboard.html">Dashboard</a>
         <a class="link-btn" href="admin.html" data-admin-only hidden>Question Admin</a>
         <button class="ib light" id="info-btn" aria-label="Instructions"><span class="serif-i">i</span></button>

@@ -19,8 +19,9 @@ async function loadHistory() {
     const link = Object.assign(document.createElement('a'), { href: `quiz.html?quiz=${z.id}`, textContent: z.title });
     const tr = document.createElement('tr');
     [z.number, link, done ? 'Complete' : 'In progress', z.question_count, right, answers.length - right,
-      done ? `${((100 * right) / z.question_count).toFixed(1)}%` : ''].forEach((v) => {
+      done ? `${((100 * right) / z.question_count).toFixed(1)}%` : ''].forEach((v, i) => {
       const td = document.createElement('td');
+      td.dataset.label = ['Quiz', 'Title', 'Status', 'Questions', 'Correct', 'Incorrect', 'Score'][i];
       td.append(v instanceof Node ? v : String(v));
       tr.append(td);
     });

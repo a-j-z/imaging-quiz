@@ -139,6 +139,13 @@ function openResults() {
 }
 $('#results-btn').addEventListener('click', openResults);
 
+// Phone menu: the button toggles it, a click anywhere else closes it
+document.addEventListener('click', (e) => {
+  const open = $('#menu-btn').contains(e.target) && !$('#menu').classList.contains('open');
+  $('#menu').classList.toggle('open', open);
+  $('#menu-btn').setAttribute('aria-expanded', String(open));
+});
+
 /** Load only this question's segment, in the background. Resolves when it is ready for grading. */
 function startSegment(q) {
   const key = `${q.case_id}:${q.segment_number}`;

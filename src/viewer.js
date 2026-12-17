@@ -205,6 +205,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   function syncTool() {
     container.dataset.tool = effectiveTool();
     // The mouse wheel always scrolls; left-drag scrolls only while the Scroll tool is in use
+    // setToolActive only adds bindings, so clear the old ones or left-drag and touch keep scrolling
+    scrollGroup?.setToolPassive(StackScrollTool.toolName, { removeAllBindings: true });
     scrollGroup?.setToolActive(StackScrollTool.toolName, {
       bindings: [
         { mouseButton: csToolsEnums.MouseBindings.Wheel },
