@@ -357,3 +357,11 @@ a.ib { text-decoration: none; }
   #settings-form .field, #settings-form input, #settings-form select { box-sizing: border-box; width: 100%; min-width: 0; }
   #settings-form .card-actions { flex-wrap: wrap; }
 }
+
+/* no double-tap zoom on tappable things; pinch zoom still works */
+button,
+[role="button"],
+a,
+label {
+  touch-action: manipulation;
+}

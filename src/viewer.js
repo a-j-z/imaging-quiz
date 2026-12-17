@@ -320,6 +320,36 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     tick();
   }
 
+  /**
+   * Download the volume's slices, nearest the axial slice on screen first. The choice is made again
+   * before every request, so it follows scrolling and jumps (used instead of volume.load()).
+   */
+  let loadGen = 0;
+  function loadNearestFirst(volume) {
+    const gen = ++loadGen; // a newer case stops the older downloads
+    const order = new Map(imageIds.map((id, i) => [id, i]));
+    const pending = new Set(volume.getImageLoadRequests(5));
+    volume.loadStatus.loading = true;
+    const onScreen = () => nearestSlice(engine.getViewport('axial').getCamera().focalPoint);
+    const worker = async () => {
+      while (pending.size && gen === loadGen) {
+        const focus = onScreen();
+        let next, best = Infinity;
+        for (const r of pending) {
+          const d = Math.abs(order.get(r.imageId) - focus);
+          if (d < best) { best = d; next = r; }
+        }
+        pending.delete(next);
+        try {
+          await next.callLoadImage(next.imageId, next.imageIdIndex, next.options);
+          if (gen === loadGen && order.get(next.imageId) === onScreen()) engine.renderViewports(viewIds);
+        } catch (err) { console.warn('Slice failed to load', next.imageId, err); }
+      }
+    };
+    // Six downloads at a time; a failed slice must not leave the volume marked as loading
+    Promise.all(Array.from({ length: 6 }, worker)).then(() => { if (gen === loadGen) volume.loadStatus.loading = false; });
+  }
+
   /** Free the memory of a case we are leaving (best effort). */
   function releaseCase(prev) {
     prev.segIds.forEach((sid) => {
@@ -385,7 +415,6 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     unregisterMeta = progressive ? registerMeta(newIds, manifest.meta) : null; // before the volume is created
     volumeId = `cornerstoneStreamingImageVolume:${id}`;
     const volume = await volumeLoader.createAndCacheVolume(volumeId, { imageIds });
-    volume.load();
     await setVolumesForViewports(engine, [{ volumeId }], viewIds);
     if (prev.volumeId && prev.volumeId !== volumeId) {
       releaseCase(prev);
@@ -393,6 +422,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     }
     ready = true;
     setWindowLevel(...wl);
+    loadNearestFirst(volume);
     watchLoading();
 
     // A marker shows on a view while that view's slice is within half a voxel of it
@@ -697,6 +727,8 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
   async function prefetchCase(dataBase, id) {
     if (prefetched.has(id) || id === caseId) return;
     prefetched.add(id);
+    // Let the case on screen finish first, so the two downloads do not compete
+    while (cache.getVolume(volumeId)?.loadStatus.loading) await new Promise((r) => setTimeout(r, 500));
     try {
       const manifest = await (await fetch(`${dataBase}/${id}/manifest.json`, { cache: 'no-cache' })).json();
       const queue = manifest.files.map((f) => `${dataBase}/${id}/${f}`);

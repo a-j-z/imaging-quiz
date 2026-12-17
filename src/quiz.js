@@ -31,7 +31,12 @@ const viewer = createViewer($('#viewer'), {
 });
 
 // Left-click tool buttons
-document.querySelectorAll('.tool').forEach((btn) => btn.addEventListener('click', () => viewer.setTool(btn.dataset.tool)));
+document.querySelectorAll('.tool').forEach((btn) => btn.addEventListener('click', () => {
+  viewer.setTool(btn.dataset.tool);
+  // Once answered, the marker button also brings all three views back to your marker
+  const q = questions[index], res = results.get(q?.id);
+  if (btn.dataset.tool === 'marker' && res && !busy && loadedCaseId === q.case_id) viewer.centerOnPoint(res.marker);
+}));
 
 // Instructions panel
 const info = $('#info-dialog');
