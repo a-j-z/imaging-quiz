@@ -262,8 +262,9 @@ async function showQuestion(i) {
     const key = currentSegKey;
     if (res) ready.then(() => { if (mine === token && currentSegKey === key && segReady) reveal(q, res); });
 
-    const next = questions[i + 1];
-    if (next && next.case_id !== loadedCaseId) viewer.prefetchCase(DATA_BASE, next.case_id);
+    // Preload the next different case in the quiz, however far ahead (answered ones too, for reviewing)
+    const next = [...questions.slice(i + 1), ...questions.slice(0, i)].find((n) => n.case_id !== loadedCaseId);
+    if (next) viewer.prefetchCase(DATA_BASE, next.case_id);
   } catch (err) {
     console.error(err);
     setMsg(`Error: ${err.message} (see browser console)`);

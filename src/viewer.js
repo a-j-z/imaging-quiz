@@ -58,6 +58,12 @@ function registerMeta(imageIds, m) {
         };
       case 'generalSeriesModule':
         return { modality: m.modality, seriesInstanceUID: m.seriesUID, studyInstanceUID: m.studyUID };
+      case 'instance': // the SEG decoder reads these without needing the slice to be downloaded
+        return {
+          Rows: m.rows, Columns: m.columns, ImagePositionPatient: m.ipp[i], ImageOrientationPatient: m.iop,
+          PixelSpacing: m.pixelSpacing, FrameOfReferenceUID: m.frameOfReferenceUID, SeriesInstanceUID: m.seriesUID,
+          StudyInstanceUID: m.studyUID, SOPInstanceUID: m.sop[i], SOPClassUID: m.sopClassUID, Modality: m.modality,
+        };
       case 'sopCommonModule':
         return { sopClassUID: m.sopClassUID, sopInstanceUID: m.sop[i] };
       case 'generalImageModule':
@@ -324,7 +330,7 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
    * Download the volume's slices, nearest the axial slice on screen first. The choice is made again
    * before every request, so it follows scrolling and jumps (used instead of volume.load()).
    */
-  let loadGen = 0;
+  let loadGen = 0, keptIds = [];
   function loadNearestFirst(volume) {
     const gen = ++loadGen; // a newer case stops the older downloads
     const order = new Map(imageIds.map((id, i) => [id, i]));
@@ -361,7 +367,10 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     try { cache.getVolume(prev.volumeId)?.cancelLoading?.(); } catch (e) { /* not loading */ }
     try { prev.unregister?.(); } catch (e) { /* already gone */ }
     try { cache.removeVolumeLoadObject(prev.volumeId); } catch (e) { /* already gone */ }
-    prev.imageIds.forEach((id) => { try { cache.removeImageLoadObject(id); } catch (e) { /* already gone */ } });
+    // Keep the slices of the case just left (quizzes often switch back); free the one before it
+    keptIds.filter((id) => !imageIds.includes(id) && !prev.imageIds.includes(id))
+      .forEach((id) => { try { cache.removeImageLoadObject(id); } catch (e) { /* already gone */ } });
+    keptIds = prev.imageIds;
   }
 
   /** Load a case (CT only; call loadSegmentation next). Can be called again to switch cases. */
@@ -723,19 +732,20 @@ export function createViewer(container, { onMessage = () => {}, onMarker = () =>
     return Number.isFinite(best) ? Math.sqrt(best) : null;
   }
 
-  /** Quietly download a case in the background so switching to it later is fast. */
+  /** Load a case's slices into the viewer's own memory in the background, ready for a later switch. */
   async function prefetchCase(dataBase, id) {
     if (prefetched.has(id) || id === caseId) return;
     prefetched.add(id);
-    // Let the case on screen finish first, so the two downloads do not compete
-    while (cache.getVolume(volumeId)?.loadStatus.loading) await new Promise((r) => setTimeout(r, 500));
     try {
+      // Let the case on screen finish first, so the two downloads do not compete
+      while (cache.getVolume(volumeId)?.loadStatus.loading) await new Promise((r) => setTimeout(r, 500));
       const manifest = await (await fetch(`${dataBase}/${id}/manifest.json`, { cache: 'no-cache' })).json();
-      const queue = manifest.files.map((f) => `${dataBase}/${id}/${f}`);
+      const queue = manifest.files.map((f) => `wadouri:${dataBase}/${id}/${f}`);
       await Promise.all(Array.from({ length: 4 }, async () => {
-        while (queue.length) await fetch(queue.shift()).then((r) => r.arrayBuffer()).catch(() => {});
+        while (queue.length) await imageLoader.loadAndCacheImage(queue.shift()).catch(() => {});
       }));
     } catch (err) { console.warn('Prefetch failed for', id, err); }
+    finally { prefetched.delete(id); } // already-cached slices cost nothing, so asking again is fine
   }
 
   return { centerOnPoint, setTool, getTool: () => tool, unloadSegmentation, setMarkerEnabled, getMarker, setMarker, clearMarker, resetView, gradeMarker, prefetchCase, centerOnSegment, loadCase, loadSegmentation, setSegmentVisible, setWindowLevel };
