@@ -10,6 +10,7 @@
   <style>html{background:#000;color:#d3dad9}</style>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><rect id="tooth" x="10.5" y="2" width="3" height="4"/></defs></svg>
   <header class="hdr">
     <div class="hdr-row">
       <div class="hdr-left">
@@ -20,10 +21,23 @@
       <div class="hdr-right"><a class="link-btn" href="dashboard.html">Dashboard</a><span class="tag">Admin</span></div>
     </div>
   </header>
-  <div class="admin">
+  <!-- All cases (the admin dashboard) -->
+  <main class="page dash" id="dash-view" hidden>
+    <div class="dash-inner">
+      <div class="dash-head">
+        <h2 class="dash-title">Cases</h2>
+        <button class="btn" type="button" id="add-case-btn">Add case</button>
+      </div>
+      <p class="meta" id="dash-msg" role="status">Loading cases…</p>
+      <div class="case-grid" id="case-grid"></div>
+    </div>
+  </main>
+
+  <!-- One case (the viewer; rebuilt in the next phase) -->
+  <div class="admin" id="case-view" hidden>
     <main id="viewer"></main>
     <aside class="side">
-      <label class="meta">Case <select id="case-select"></select></label>
+      <a class="ib back-ib" href="admin.html" aria-label="Back to all cases" title="All cases"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
       <p class="meta" id="case-meta"></p>
       <p class="meta">Window
         <select id="wl"><option value="soft">Soft tissue</option><option value="bone">Bone</option><option value="lung">Lung</option><option value="brain">Brain</option></select>
@@ -50,38 +64,31 @@
           <p class="meta" id="q-msg" role="status"></p>
         </form>
       </section>
-
-      <details class="add-case" id="edit-case" hidden>
-        <summary>Edit this case</summary>
-        <form id="edit-form" class="stack" novalidate>
-          <label class="field">Folder name (cannot be changed) <input id="e-id" disabled /></label>
-          <label class="field">Title <input id="e-title" maxlength="200" /></label>
-          <label class="field">Anatomic site <input id="e-site" maxlength="60" /></label>
-          <label class="field">License <select id="e-license"></select></label>
-          <label class="field">Source / citation note <textarea id="e-source" rows="4" maxlength="1000"></textarea></label>
-          <div class="card-actions">
-            <button class="btn" type="submit">Save changes</button>
-            <button class="btn quiet" type="button" id="e-delete">Delete case</button>
-          </div>
-          <p class="meta" id="e-msg" role="status"></p>
-        </form>
-      </details>
-
-      <details class="add-case" id="add-case">
-        <summary>Add a case</summary>
-        <form id="case-form" class="stack" novalidate>
-          <label class="field">Folder name in R2 (e.g. ct002) <input id="c-id" maxlength="60" /></label>
-          <label class="field">Title <input id="c-title" maxlength="200" /></label>
-          <label class="field">Anatomic site (e.g. Chest) <input id="c-site" maxlength="60" /></label>
-          <label class="field">License <select id="c-license"></select></label>
-          <label class="field">Source / citation note <textarea id="c-source" rows="2" maxlength="1000"></textarea></label>
-          <button class="btn" type="submit">Add case</button>
-          <p class="meta" id="c-msg" role="status"></p>
-        </form>
-      </details>
     </aside>
   </div>
   <footer class="foot"><span id="footer-msg">Starting…</span></footer>
+
+  <!-- Add a case / case settings (one dialog, two modes) -->
+  <dialog id="case-dialog" class="dlg" aria-labelledby="cd-title">
+    <div class="dlg-inner">
+      <div class="dlg-head">
+        <h2 id="cd-title">Add case</h2>
+        <button class="ib light" type="button" id="cd-close" aria-label="Close"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <form class="dlg-body stack" id="case-form" novalidate>
+        <label class="field"><span id="cd-id-label">Folder name in R2 (e.g. ct003)</span> <input id="cd-id" maxlength="60" autocomplete="off" /></label>
+        <label class="field">Title <input id="cd-title-input" maxlength="200" /></label>
+        <label class="field">Anatomic site (e.g. Chest) <input id="cd-site" maxlength="60" /></label>
+        <label class="field">License <select id="cd-license"></select></label>
+        <label class="field">Source / citation note <textarea id="cd-source" rows="5" maxlength="1000"></textarea></label>
+        <div class="card-actions">
+          <button class="btn" type="submit" id="cd-save">Add case</button>
+          <button class="btn quiet" type="button" id="cd-delete" hidden>Delete case</button>
+        </div>
+        <p class="meta" id="cd-msg" role="status"></p>
+      </form>
+    </div>
+  </dialog>
   <script type="module" src="/src/admin.js"></script>
 </body>
 </html>

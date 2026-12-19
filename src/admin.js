@@ -1,300 +1,203 @@
+// Admin entry point. With no ?case= it shows the dashboard of case cards; with ?case=<id> it opens that
+// case in the viewer (admin-case.js, loaded only then so the dashboard never pulls in Cornerstone).
 import './style.css';
-import { createViewer, segmentColor } from './viewer.js';
 import { isAdmin } from './session.js';
 import { supabase } from './supabase.js';
 
 const DATA_BASE =
   import.meta.env.VITE_DATA_BASE ||
   `${window.location.origin}${import.meta.env.BASE_URL}data`;
-const WL = { soft: [400, 40], bone: [1800, 400], lung: [1500, -600], brain: [80, 40] };
 
 const $ = (s) => document.querySelector(s);
 const setMsg = (t) => ($('#footer-msg').textContent = t);
-const viewer = createViewer($('#viewer'), {
-  onMessage: setMsg,
-  onProgress: (n, t) => { if (n < t) setMsg(`Loading slices ${n} / ${t}…`); },
-});
-
-let caseId = null, segments = [], sliceCounts = {}, questions = [];
-let current = null, fileCount = 0;
-let selectedSeg = null, editingId = null;
-const shown = new Set();
-
-// Category lists: sensible starting suggestions plus whatever is already in use (case-insensitive, no duplicates)
-const DEFAULT_SPECIALTIES = ['Radiation Oncology', 'Radiology', 'Orthopedics', 'Gastroenterology'];
-const DEFAULT_ANATOMY = ['Organ', 'Bone', 'Vessel', 'Lymphatics', 'Muscle', 'Nerve'];
-let specialtyList = [], anatomyList = [];
-async function loadCategoryOptions() {
-  const { data } = await supabase.from('questions').select('specialty,anatomy_type');
-  const merge = (defaults, key) => {
-    const seen = new Map();
-    [...defaults, ...(data || []).map((r) => r[key]).filter(Boolean)].forEach((v) => {
-      if (!seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
-    });
-    return [...seen.values()].sort();
-  };
-  specialtyList = merge(DEFAULT_SPECIALTIES, 'specialty');
-  anatomyList = merge(DEFAULT_ANATOMY, 'anatomy_type');
-  const fill = (id, list) => { $(id).textContent = ''; list.forEach((v) => $(id).appendChild(new Option(v))); };
-  fill('#spec-options', specialtyList);
-  fill('#anat-options', anatomyList);
-}
-// If the typed value matches an existing category ignoring capitals, use the existing spelling
-const canonical = (value, list) => list.find((v) => v.toLowerCase() === value.toLowerCase()) ?? value;
-const loaded = new Set();          // segments whose (small) file has been loaded into the viewer
-let segmentFiles = {};             // segment number -> file path from the manifest
-let loadChain = Promise.resolve(); // segment loads run one at a time
-
-function ensureLoaded(num) {
-  if (loaded.has(num)) return Promise.resolve();
-  const p = loadChain.then(async () => {
-    if (loaded.has(num)) return;
-    const file = segmentFiles[num];
-    if (!file) throw new Error(`Segment ${num} has no data file (it is empty).`);
-    setMsg(`Loading segment ${num}…`);
-    await viewer.loadSegmentation(`${DATA_BASE}/${caseId}/${file}`, [], { append: true, number: num });
-    loaded.add(num);
-    setMsg('Ready.');
-  });
-  loadChain = p.catch(() => {});
-  return p;
-}
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // License -> may it be used in paid features? (non-commercial licenses never may)
 const LICENSES = {
   'CC BY 3.0': true, 'CC BY 4.0': true, 'CC0 1.0': true, 'Own work': true,
   'CC BY-NC 3.0': false, 'CC BY-NC 4.0': false, 'Other / unknown': false,
 };
-const licenseSelect = $('#c-license');
-licenseSelect.add(new Option('Choose a license…', ''));
-Object.keys(LICENSES).forEach((name) => licenseSelect.add(new Option(name, name)));
 
-/* ---------- segment list ---------- */
-function renderSegments() {
-  const list = $('#seg-list');
-  list.textContent = '';
-  segments.forEach((s) => {
-    const [r, g, b] = segmentColor(caseId, s.number);
-    const count = questions.filter((q) => q.segment_number === s.number).length;
-    const slices = sliceCounts[s.number];
-    const row = document.createElement('div');
-    row.className = 'seg-row' + (slices ? '' : ' empty') + (selectedSeg === s.number ? ' selected' : '');
-    row.innerHTML = `<label class="seg-main"><input type="checkbox"><span class="swatch" style="background:rgb(${r},${g},${b})"></span><span class="seg-name"></span></label><span class="seg-sub"></span><button type="button" class="mini seg-btn"></button>`;
-    row.querySelector('.seg-name').textContent = s.label;
-    row.querySelector('.seg-sub').textContent = `#${s.number}, ${slices ? slices + ' slices' : 'empty'}`;
-    const cb = row.querySelector('input');
-    cb.checked = shown.has(s.number);
-    cb.disabled = !slices;
-    cb.addEventListener('change', () => toggle(s.number, cb.checked));
-    const btn = row.querySelector('.seg-btn');
-    btn.textContent = `Questions (${count})`;
-    btn.addEventListener('click', () => selectSegment(s.number));
-    list.appendChild(row);
+const GEAR = '<svg class="ic" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">'
+  + [0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<use href="#tooth" transform="rotate(${a} 12 12)"/>`).join('')
+  + '<circle class="mask" cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6"/></svg>';
+
+/* ---------- all cases ---------- */
+// Each case: { id, title, site, license, commercial_use_ok, source_note, questionCount,
+//              segmentCount: undefined while loading, null if manifest.json cannot be read }
+let cases = [];
+const cards = new Map(); // case id -> its card element
+
+async function fetchManifest(id) {
+  const res = await fetch(`${DATA_BASE}/${encodeURIComponent(id)}/manifest.json`, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+const countSegments = (m) => (Array.isArray(m.segments) ? m.segments.length : 0);
+
+function fillCard(el, c) {
+  const link = el.querySelector('.case-open');
+  link.textContent = c.title;
+  link.href = `?case=${encodeURIComponent(c.id)}`;
+  el.querySelector('.case-gear').setAttribute('aria-label', `Settings for ${c.title}`);
+  el.querySelector('.case-site').textContent = c.site;
+  const seg = el.querySelector('.n-seg');
+  seg.classList.toggle('warn', c.segmentCount === null);
+  seg.textContent = c.segmentCount === undefined ? 'Segments: …'
+    : c.segmentCount === null ? 'No manifest found' : plural(c.segmentCount, 'segment');
+  el.querySelector('.n-q').textContent = plural(c.questionCount, 'question');
+  const lic = el.querySelector('.case-license');
+  lic.textContent = c.license;
+  lic.title = c.commercial_use_ok ? 'May be used in paid features' : 'Not for paid features';
+}
+
+function makeCard(c) {
+  const el = document.createElement('article');
+  el.className = 'case-card';
+  el.innerHTML = `
+    <div class="case-top">
+      <h3 class="case-title"><a class="case-open"></a></h3>
+      <button type="button" class="ib case-gear" title="Case settings">${GEAR}</button>
+    </div>
+    <p class="case-site"></p>
+    <p class="case-stats"><span class="n-seg"></span><span class="n-q"></span></p>
+    <span class="case-license"></span>`;
+  el.querySelector('.case-gear').addEventListener('click', () => openDialog(c));
+  fillCard(el, c);
+  return el;
+}
+
+function renderGrid() {
+  cases.sort((a, b) => a.id.localeCompare(b.id));
+  cards.clear();
+  $('#case-grid').replaceChildren(...cases.map((c) => {
+    const el = makeCard(c);
+    cards.set(c.id, el);
+    return el;
+  }));
+  $('#dash-msg').textContent = cases.length ? '' : 'No cases yet. Press Add case (its folder must already exist in R2).';
+}
+const updateCard = (c) => { const el = cards.get(c.id); if (el) fillCard(el, c); };
+
+async function startDashboard() {
+  $('#dash-view').hidden = false;
+  const { data, error } = await supabase.from('cases')
+    .select('id,title,site,license,commercial_use_ok,source_note,questions(count)').order('id');
+  if (error) throw error;
+  cases = data.map(({ questions, ...c }) => ({ ...c, questionCount: questions?.[0]?.count ?? 0, segmentCount: undefined }));
+  renderGrid();
+  setMsg(cases.length ? 'Ready.' : 'No cases yet.');
+  // Segment counts come from each case's manifest.json; fill them in as they arrive
+  cases.forEach(async (c) => {
+    try { c.segmentCount = countSegments(await fetchManifest(c.id)); } catch (err) {
+      console.warn(`Could not read the manifest of ${c.id}`, err);
+      c.segmentCount = null;
+    }
+    updateCard(c);
   });
 }
-async function toggle(num, on) {
-  if (on) shown.add(num); else shown.delete(num);
-  try {
-    if (on) { await ensureLoaded(num); if (!shown.has(num)) return; } // unticked while loading
-    await viewer.setSegmentVisible(num, on);
-    if (on) viewer.centerOnSegment(num);
-  } catch (err) {
-    console.error(err);
-    shown.delete(num);
-    setMsg(`Error: ${err.message}`);
-    renderSegments();
-  }
-}
-function selectSegment(num) {
-  selectedSeg = num;
-  if (!shown.has(num)) toggle(num, true);
-  else viewer.centerOnSegment(num);
-  resetForm();
-  renderSegments();
-  renderQuestionPanel();
-}
 
-/* ---------- question panel ---------- */
-const qmsg = (t) => ($('#q-msg').textContent = t);
-function resetForm() {
-  editingId = null;
-  ['#q-specialty', '#q-anatomy', '#q-prompt', '#q-label', '#q-expl'].forEach((id) => ($(id).value = ''));
-  $('#q-active').checked = true;
-  $('#q-save').textContent = 'Save question';
-}
-function renderQuestionPanel() {
-  $('#q-panel').hidden = selectedSeg == null;
-  if (selectedSeg == null) return;
-  const seg = segments.find((s) => s.number === selectedSeg);
-  $('#q-title').textContent = `Segment #${selectedSeg}: ${seg?.label ?? ''}`;
-  const segSel = $('#q-segment');
-  segSel.textContent = '';
-  segments.forEach((s) => segSel.add(new Option(`#${s.number}: ${s.label}`, String(s.number))));
-  if (!editingId) segSel.value = String(selectedSeg);
-  const ul = $('#q-existing');
-  ul.textContent = '';
-  questions.filter((q) => q.segment_number === selectedSeg).forEach((q) => {
-    const li = document.createElement('li');
-    li.className = 'q-item';
-    const text = document.createElement('span');
-    text.textContent = `[${q.specialty || '?'} / ${q.anatomy_type || '?'}${q.active ? '' : ', inactive'}] ${q.prompt}`;
-    const edit = document.createElement('button');
-    edit.type = 'button'; edit.className = 'mini'; edit.textContent = 'Edit';
-    edit.addEventListener('click', () => {
-      editingId = q.id;
-      $('#q-segment').value = String(q.segment_number);
-      $('#q-specialty').value = q.specialty ?? '';
-      $('#q-anatomy').value = q.anatomy_type ?? '';
-      $('#q-active').checked = q.active;
-      $('#q-prompt').value = q.prompt;
-      $('#q-label').value = q.answer_label ?? '';
-      $('#q-expl').value = q.explanation ?? '';
-      $('#q-save').textContent = 'Update question';
-      qmsg('');
-    });
-    const del = document.createElement('button');
-    del.type = 'button'; del.className = 'mini'; del.textContent = 'Delete';
-    del.addEventListener('click', async () => {
-      if (!confirm('Delete this question permanently?\n\nTo keep it in existing quizzes but stop it appearing in new ones, press Cancel and untick "Active" instead.')) return;
-      const { error } = await supabase.from('questions').delete().eq('id', q.id);
-      if (error) return qmsg(error.code === '23503' ? 'This is used in a saved quiz, so it cannot be deleted. Untick Active to keep it out of new quizzes.' : error.message);
-      await loadQuestions();
-    });
-    li.append(text, edit, del);
-    ul.appendChild(li);
-  });
-}
-async function loadQuestions() {
-  const { data, error } = await supabase.from('questions').select('*').eq('case_id', caseId).order('created_at');
-  if (error) { setMsg(`Error: ${error.message}`); return; }
-  questions = data;
-  renderSegments();
-  renderQuestionPanel();
-}
+/* ---------- add a case / case settings (one dialog, two modes) ---------- */
+const dlg = $('#case-dialog');
+const licenseSelect = $('#cd-license');
+const say = (t) => ($('#cd-msg').textContent = t);
+let editing = null; // the case being edited, or null when adding
 
-$('#q-clear').addEventListener('click', () => { resetForm(); qmsg(''); });
-$('#q-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const row = {
-    case_id: caseId,
-    segment_number: +$('#q-segment').value || selectedSeg,
-    specialty: canonical($('#q-specialty').value.trim(), specialtyList),
-    anatomy_type: canonical($('#q-anatomy').value.trim(), anatomyList),
-    active: $('#q-active').checked,
-    prompt: $('#q-prompt').value.trim(),
-    answer_label: $('#q-label').value.trim() || null,
-    explanation: $('#q-expl').value.trim() || null,
-  };
-  if (!row.specialty || !row.anatomy_type || !row.prompt) return qmsg('Specialty, anatomical type and question are required.');
-  qmsg('Saving…');
-  const { error } = editingId
-    ? await supabase.from('questions').update({ ...row, updated_at: new Date().toISOString() }).eq('id', editingId)
-    : await supabase.from('questions').insert(row);
-  if (error) return qmsg(error.message);
-  selectedSeg = row.segment_number;
-  if (!shown.has(selectedSeg)) toggle(selectedSeg, true);
-  resetForm();
-  await loadQuestions();
-  await loadCategoryOptions();
-  qmsg('Saved.');
-});
+function openDialog(c = null) {
+  editing = c;
+  const adding = !c;
+  $('#cd-title').textContent = adding ? 'Add case' : 'Case settings';
+  $('#cd-id-label').textContent = adding ? 'Folder name in R2 (e.g. ct003)' : 'Folder name (cannot be changed)';
+  $('#cd-id').disabled = !adding;
+  $('#cd-id').value = c?.id ?? '';
+  $('#cd-title-input').value = c?.title ?? '';
+  $('#cd-site').value = c?.site ?? '';
+  $('#cd-source').value = c?.source_note ?? '';
+  licenseSelect.replaceChildren();
+  if (adding) licenseSelect.add(new Option('Choose a license…', ''));
+  const names = Object.keys(LICENSES);
+  if (c && !names.includes(c.license)) names.push(c.license); // keep a license that is not in the list
+  names.forEach((n) => licenseSelect.add(new Option(n, n)));
+  licenseSelect.value = c?.license ?? '';
+  $('#cd-save').textContent = adding ? 'Add case' : 'Save changes';
+  $('#cd-save').disabled = false;
+  $('#cd-delete').hidden = adding;
+  say('');
+  dlg.showModal();
+  (adding ? $('#cd-id') : $('#cd-title-input')).focus();
+}
+$('#add-case-btn').addEventListener('click', () => openDialog());
+$('#cd-close').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // click outside the panel
 
-/* ---------- add case ---------- */
 $('#case-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const saveBtn = $('#cd-save');
+  if (saveBtn.disabled) return;
+  const license = licenseSelect.value;
   const row = {
-    id: $('#c-id').value.trim(), title: $('#c-title').value.trim(),
-    site: $('#c-site').value.trim(), source_note: $('#c-source').value.trim() || null,
-    license: licenseSelect.value, commercial_use_ok: LICENSES[licenseSelect.value] ?? false,
+    title: $('#cd-title-input').value.trim(),
+    site: $('#cd-site').value.trim(),
+    source_note: $('#cd-source').value.trim() || null,
+    license,
+    commercial_use_ok: Object.hasOwn(LICENSES, license) ? LICENSES[license] : false, // unrecognized licenses stay non-commercial
   };
-  const say = (t) => ($('#c-msg').textContent = t);
-  if (!row.id || !row.title || !row.site || !row.license) return say('Folder name, title, site and license are required.');
-  const { error } = await supabase.from('cases').insert(row);
-  if (error) return say(error.message);
-  location.search = `?case=${encodeURIComponent(row.id)}`;
+  saveBtn.disabled = true;
+  try {
+    if (editing) {
+      if (!row.title || !row.site) return say('Title and site are required.');
+      say('Saving…');
+      const { error } = await supabase.from('cases').update(row).eq('id', editing.id);
+      if (error) return say(error.message);
+      Object.assign(editing, row);
+      updateCard(editing);
+      dlg.close();
+      return;
+    }
+    const id = $('#cd-id').value.trim();
+    if (!id || !row.title || !row.site || !row.license) return say('Folder name, title, site and license are required.');
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) return say('The folder name can only use letters, numbers, dashes and underscores.');
+    if (cases.some((c) => c.id === id)) return say('A case with that folder name already exists.');
+    say('Checking the scan folder in R2…');
+    let manifest;
+    try { manifest = await fetchManifest(id); } catch (err) {
+      return say(`Could not read ${id}/manifest.json from the data bucket (${err.message}). Upload the case folder first, then add it here.`);
+    }
+    say('Saving…');
+    const { error } = await supabase.from('cases').insert({ id, ...row });
+    if (error) return say(error.code === '23505' ? 'A case with that folder name already exists.' : error.message);
+    const added = { id, ...row, questionCount: 0, segmentCount: countSegments(manifest) };
+    cases.push(added);
+    renderGrid();
+    dlg.close();
+    cards.get(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setMsg(`Added ${id}.`);
+  } finally {
+    saveBtn.disabled = false;
+  }
 });
 
-/* ---------- edit / delete case ---------- */
-const editLicense = $('#e-license');
-Object.keys(LICENSES).forEach((n) => editLicense.add(new Option(n, n)));
-function fillEditForm() {
-  $('#edit-case').hidden = false;
-  $('#e-id').value = current.id;
-  $('#e-title').value = current.title;
-  $('#e-site').value = current.site;
-  if (![...editLicense.options].some((o) => o.value === current.license)) {
-    editLicense.add(new Option(current.license, current.license));
-  }
-  editLicense.value = current.license;
-  $('#e-source').value = current.source_note ?? '';
-}
-function renderCaseMeta() {
-  $('#case-meta').textContent = `${current.title}. ${current.site}, ${fileCount} slices, ${segments.length} segments. License: ${current.license}${current.commercial_use_ok ? '' : ' (not for paid use)'}`;
-}
-$('#edit-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const say = (t) => ($('#e-msg').textContent = t);
-  const license = editLicense.value;
-  const row = {
-    title: $('#e-title').value.trim(),
-    site: $('#e-site').value.trim(),
-    source_note: $('#e-source').value.trim() || null,
-    license,
-    commercial_use_ok: license in LICENSES ? LICENSES[license] : false, // unrecognized licenses stay non-commercial
-  };
-  if (!row.title || !row.site) return say('Title and site are required.');
-  say('Saving…');
-  const { error } = await supabase.from('cases').update(row).eq('id', caseId);
-  if (error) return say(error.message);
-  Object.assign(current, row);
-  $('#case-select').selectedOptions[0].textContent = `${current.id}: ${current.title}`;
-  renderCaseMeta();
-  say('Saved.');
-});
-$('#e-delete').addEventListener('click', async () => {
-  const typed = prompt(`This deletes case "${caseId}" and its ${questions.length} question(s). The scan files in R2 are NOT deleted.\n\nType the folder name to confirm:`);
-  if (typed !== caseId) return;
-  const { error } = await supabase.from('cases').delete().eq('id', caseId);
-  if (error) return ($('#e-msg').textContent = error.code === '23503' ? 'This is used in a saved quiz, so it cannot be deleted. Untick Active to keep it out of new quizzes.' : error.message);
-  location.search = '';
+$('#cd-delete').addEventListener('click', async () => {
+  if (!editing) return;
+  const c = editing;
+  const typed = prompt(`This deletes case "${c.id}" and its ${plural(c.questionCount, 'question')}. The scan files in R2 are NOT deleted.\n\nType the folder name to confirm:`);
+  if (typed !== c.id) return;
+  const { error } = await supabase.from('cases').delete().eq('id', c.id);
+  if (error) return say(error.code === '23503' ? 'This case is used in a saved quiz, so it cannot be deleted. Untick Active on its questions to keep them out of new quizzes.' : error.message);
+  cases = cases.filter((x) => x.id !== c.id);
+  renderGrid();
+  dlg.close();
+  setMsg(`Deleted ${c.id}.`);
 });
 
 /* ---------- start ---------- */
 async function run() {
   // Convenience only: the real protection is the database rules (supabase/02_cases_questions.sql).
   if (!(await isAdmin())) { location.replace('./'); return; }
-
-  const { data: cases, error } = await supabase.from('cases').select('id,title,site,license,commercial_use_ok,source_note').order('id');
-  if (error) throw error;
-  const select = $('#case-select');
-  cases.forEach((c) => select.add(new Option(`${c.id}: ${c.title}`, c.id)));
-  select.addEventListener('change', () => (location.search = `?case=${encodeURIComponent(select.value)}`));
-  $('#wl').addEventListener('change', (e) => viewer.setWindowLevel(...WL[e.target.value]));
-
-  if (!cases.length) {
-    $('#add-case').open = true;
-    setMsg('No cases yet. Add one in the sidebar (its folder must already exist in R2).');
-    return;
-  }
   const wanted = new URLSearchParams(location.search).get('case');
-  current = cases.find((c) => c.id === wanted) ?? cases[0];
-  caseId = current.id;
-  select.value = caseId;
-
-  const { manifest } = await viewer.loadCase(DATA_BASE, caseId);
-  segments = manifest.segments || [];
-  fileCount = manifest.files.length;
-  fillEditForm();
-  renderCaseMeta();
-  if (!segments.length) { setMsg('This case has no segmentation.'); return; }
-  if (!segments.some((s) => s.file)) {
-    setMsg('No per-segment files yet: run tools/make_manifest.py and upload the result.');
-    return;
-  }
-  sliceCounts = Object.fromEntries(segments.map((s) => [s.number, s.slices ?? (s.file ? 1 : 0)]));
-  segmentFiles = Object.fromEntries(segments.filter((s) => s.file).map((s) => [s.number, s.file]));
-  await loadCategoryOptions();
-  await loadQuestions();
-  setMsg('Ready. Tick a segment to load and show it.');
+  if (!wanted) return startDashboard();
+  $('#case-view').hidden = false;
+  const { start } = await import('./admin-case.js'); // brings in the viewer (Cornerstone) only now
+  await start(wanted);
 }
 run().catch((err) => { console.error(err); setMsg(`Error: ${err.message} (see browser console)`); });
