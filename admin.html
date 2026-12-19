@@ -33,22 +33,51 @@
     </div>
   </main>
 
-  <!-- One case (the viewer; rebuilt in the next phase) -->
+  <!-- One case: toolbar + viewer on the left, a three-level panel on the right -->
   <div class="admin" id="case-view" hidden>
-    <main id="viewer"></main>
-    <aside class="side">
-      <a class="ib back-ib" href="admin.html" aria-label="Back to all cases" title="All cases"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
-      <p class="meta" id="case-meta"></p>
-      <p class="meta">Window
-        <select id="wl"><option value="soft">Soft tissue</option><option value="bone">Bone</option><option value="lung">Lung</option><option value="brain">Brain</option></select>
-      </p>
-      <div id="seg-list"></div>
+    <div class="admin-main">
+      <section class="tools" id="admin-tools"></section>
+      <main id="viewer"></main>
+    </div>
+    <aside class="side" id="side">
 
-      <section id="q-panel" hidden>
-        <h3 id="q-title"></h3>
-        <ul id="q-existing"></ul>
+      <!-- level 1: the segments of the case -->
+      <section class="pg" id="pg-case">
+        <div class="pg-head"><a class="ib back-ib" href="admin.html" aria-label="Back to all cases" title="All cases"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a></div>
+        <h2 class="pg-title" id="case-title"></h2>
+        <p class="pg-sub" id="case-meta"></p>
+        <p class="meta" id="case-status" role="status">Loading scan…</p>
+        <div id="case-tools" hidden>
+          <input class="search" type="search" id="seg-search" placeholder="Search segments" aria-label="Search segments" autocomplete="off" />
+          <div class="filters">
+            <label class="check"><input type="checkbox" id="f-with" /> Only with questions</label>
+            <label class="check"><input type="checkbox" id="f-without" /> Only without questions</label>
+          </div>
+          <p class="meta" id="seg-count" role="status"></p>
+        </div>
+        <div id="seg-list"></div>
+      </section>
+
+      <!-- level 2: the questions of one segment -->
+      <section class="pg" id="pg-seg" hidden>
+        <div class="pg-head">
+          <button class="ib back-ib" type="button" id="seg-back" aria-label="Back to all segments" title="All segments"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+          <button class="mini" type="button" id="seg-prev">Previous segment</button>
+          <button class="mini" type="button" id="seg-next">Next segment</button>
+        </div>
+        <h2 class="pg-title" id="seg-title"></h2>
+        <p class="pg-sub"><span class="swatch" id="seg-swatch"></span><span id="seg-sub"></span></p>
+        <p class="meta" id="seg-status" role="status"></p>
+        <button class="btn wide" type="button" id="add-q">Add question</button>
+        <div id="q-list"></div>
+      </section>
+
+      <!-- level 3: one question -->
+      <section class="pg" id="pg-q" hidden>
+        <div class="pg-head"><button class="ib back-ib" type="button" id="q-back" aria-label="Back to this segment's questions" title="Back to questions"><svg class="ic" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button></div>
+        <h2 class="pg-title" id="q-title"></h2>
+        <p class="pg-sub" id="q-sub"></p>
         <form id="q-form" class="stack" novalidate>
-          <label class="field">Segment <select id="q-segment"></select></label>
           <label class="field">Specialty <input id="q-specialty" list="spec-options" maxlength="60" placeholder="e.g. Radiation Oncology" /></label>
           <datalist id="spec-options"></datalist>
           <label class="field">Anatomical type <input id="q-anatomy" list="anat-options" maxlength="60" placeholder="e.g. Vessel" /></label>
@@ -56,10 +85,10 @@
           <label class="check"><input type="checkbox" id="q-active" checked /> Active (included in new quizzes)</label>
           <label class="field">Question <textarea id="q-prompt" rows="3" maxlength="500"></textarea></label>
           <label class="field">Structure name (shown after answering) <input id="q-label" maxlength="120" /></label>
-          <label class="field">Explanation (Markdown, optional) <textarea id="q-expl" rows="8" maxlength="20000"></textarea></label>
+          <label class="field">Explanation (Markdown, optional) <textarea id="q-expl" rows="10" maxlength="20000"></textarea></label>
           <div class="card-actions">
             <button class="btn" type="submit" id="q-save">Save question</button>
-            <button class="btn quiet" type="button" id="q-clear">Clear</button>
+            <button class="btn quiet" type="button" id="q-delete" hidden>Delete</button>
           </div>
           <p class="meta" id="q-msg" role="status"></p>
         </form>
